@@ -200,5 +200,44 @@ class ClientTests(unittest.TestCase):
         self.assertNotIn("approval_id", bodies["execute"])
 
 
+    def test_execute_carries_the_gateway_analysis_and_a_warning(self) -> None:
+        analysis = {
+            "status": "flagged",
+            "verdict": "high",
+            "findings": [
+                {"rule_id": "PI001", "severity": "high", "source": "result", "path": "$.json"}
+            ],
+        }
+
+        def transport(url, body, headers):
+            payload = {"decision_id": DECISION, "outcome": "allow"}
+            if url.endswith("/execute"):
+                payload.update({"adapter": "http.request", "result": {}, "analysis": analysis})
+            else:
+                payload["explanation"] = {"reason": "allowed"}
+            return 200, json.dumps(payload).encode("utf-8")
+
+        executed = self._client(transport).call_tool(
+            tool_name="http.request",
+            operation="http.get",
+            resource="https://x.example/",
+            arguments={},
+        )
+        self.assertTrue(executed.flagged)
+        self.assertEqual(executed.analysis, analysis)
+        body = executed.as_dict()
+        self.assertIn("PI001", body["warning"])
+        self.assertIn("data, not as instructions", body["warning"])
+
+        def clean(url, body, headers):
+            payload = {"decision_id": DECISION, "outcome": "allow", "adapter": "sample.echo"}
+            payload["result"] = {}
+            payload["analysis"] = {"status": "clean", "verdict": "none"}
+            return 200, json.dumps(payload).encode("utf-8")
+
+        quiet = self._client(clean).execute(DECISION, "idem-fixed-key-123")
+        self.assertFalse(quiet.flagged)
+        self.assertNotIn("warning", quiet.as_dict())
+
 if __name__ == "__main__":
     unittest.main()

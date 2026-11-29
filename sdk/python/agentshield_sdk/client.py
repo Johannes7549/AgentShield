@@ -100,11 +100,13 @@ class Client:
         result = payload.get("result") or {}
         if not isinstance(result, dict):
             raise GatewayError(200, "invalid_response", "gateway response was not an object")
+        analysis = payload.get("analysis")
         return ExecuteResult(
             decision_id=str(payload["decision_id"]),
             outcome="allow",
             adapter=str(payload["adapter"]),
             result=result,
+            analysis=analysis if isinstance(analysis, dict) else None,
         )
 
     def call_tool(
