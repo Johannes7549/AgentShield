@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"sort"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -13,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/agentshield/agentshield/runtime/gateway/internal/adapter"
+	"github.com/agentshield/agentshield/runtime/gateway/internal/analysis"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/auditchain"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/authz"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/idgen"
@@ -215,19 +217,19 @@ func (p *Postgres) LoadDecision(ctx context.Context, organizationID string, agen
 // Finish claims the execution, runs the tool outside any transaction, and
 // records the outcome. The claim commits dispatched_at before the tool runs.
 // An execution that is already claimed, or that failed, is not run again.
-func (p *Postgres) Finish(ctx context.Context, call authz.Executable, ready func() error, run func() (map[string]any, error)) (authz.ExecuteResult, error) {
+func (p *Postgres) Finish(ctx context.Context, call authz.Executable, ready func() error, run func() (authz.Outcome, error)) (authz.ExecuteResult, error) {
 	stored, done, err := p.claim(ctx, call, ready)
 	if err != nil || done {
 		return stored, err
 	}
-	payload, runErr := run()
+	outcome, runErr := run()
 	if runErr != nil {
 		if err := p.markFailed(ctx, call, runErr); err != nil {
 			return authz.ExecuteResult{}, err
 		}
 		return authz.ExecuteResult{}, runErr
 	}
-	return p.complete(ctx, call, payload)
+	return p.complete(ctx, call, outcome)
 }
 
 func adapterName(call authz.Executable) string {
@@ -311,7 +313,8 @@ func (p *Postgres) claim(ctx context.Context, call authz.Executable, ready func(
 	return authz.ExecuteResult{}, false, nil
 }
 
-func (p *Postgres) complete(ctx context.Context, call authz.Executable, payload map[string]any) (authz.ExecuteResult, error) {
+func (p *Postgres) complete(ctx context.Context, call authz.Executable, outcome authz.Outcome) (authz.ExecuteResult, error) {
+	payload := outcome.Payload
 	name := adapterName(call)
 	tx, err := p.db.Begin(ctx)
 	if err != nil {
@@ -321,7 +324,11 @@ func (p *Postgres) complete(ctx context.Context, call authz.Executable, payload 
 	if err := setOrganization(ctx, tx, call.OrganizationID); err != nil {
 		return authz.ExecuteResult{}, err
 	}
-	encoded, err := json.Marshal(map[string]any{"adapter": name, "result": payload})
+	envelope := map[string]any{"adapter": name, "result": payload}
+	if outcome.Analysis != nil {
+		envelope["analysis"] = outcome.Analysis
+	}
+	encoded, err := json.Marshal(envelope)
 	if err != nil {
 		return authz.ExecuteResult{}, err
 	}
@@ -355,6 +362,9 @@ func (p *Postgres) complete(ctx context.Context, call authz.Executable, payload 
 	if err := appendAudit(ctx, tx, call.OrganizationID, call.AgentID, call.ExecutionID, "tool.executed", eventPayload, occurred); err != nil {
 		return authz.ExecuteResult{}, err
 	}
+	if err := recordFlags(ctx, tx, call, outcome.Analysis, occurred); err != nil {
+		return authz.ExecuteResult{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return authz.ExecuteResult{}, err
 	}
@@ -363,8 +373,89 @@ func (p *Postgres) complete(ctx context.Context, call authz.Executable, payload 
 		Outcome:    "allow",
 		Adapter:    name,
 		Result:     payload,
+		Analysis:   outcome.Analysis,
 	}, nil
 }
+
+// recordFlags opens one anomaly alert per rule the analyzer flagged and
+// appends content.flagged to the audit chain, in the completion transaction.
+// The alert describes where the content was found. It does not copy secret
+// matches, which the analyzer never quotes.
+func recordFlags(ctx context.Context, tx pgx.Tx, call authz.Executable, report *analysis.Report, occurred time.Time) error {
+	if report == nil || report.Status != analysis.StatusFlagged {
+		return nil
+	}
+	type grouped struct {
+		severity string
+		summary  string
+		paths    []string
+		sources  map[string]bool
+		excerpt  string
+	}
+	order := []string{}
+	rules := map[string]*grouped{}
+	for _, finding := range report.Findings {
+		entry, ok := rules[finding.RuleID]
+		if !ok {
+			entry = &grouped{severity: finding.Severity, summary: finding.Summary, sources: map[string]bool{}}
+			rules[finding.RuleID] = entry
+			order = append(order, finding.RuleID)
+		}
+		if severityRank[finding.Severity] > severityRank[entry.severity] {
+			entry.severity = finding.Severity
+		}
+		if len(entry.paths) < 10 {
+			entry.paths = append(entry.paths, finding.Path)
+		}
+		entry.sources[finding.Source] = true
+		if entry.excerpt == "" {
+			entry.excerpt = finding.Excerpt
+		}
+	}
+	for _, ruleID := range order {
+		entry := rules[ruleID]
+		sources := make([]string, 0, len(entry.sources))
+		for source := range entry.sources {
+			sources = append(sources, source)
+		}
+		sort.Strings(sources)
+		evidence := map[string]any{
+			"decision_id":  call.DecisionID,
+			"execution_id": call.ExecutionID,
+			"tool_name":    call.ToolName,
+			"operation":    call.Operation,
+			"resource":     call.Resource,
+			"ruleset":      report.Ruleset,
+			"sources":      sources,
+			"paths":        entry.paths,
+		}
+		if entry.excerpt != "" {
+			evidence["excerpt"] = entry.excerpt
+		}
+		encoded, err := json.Marshal(evidence)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO anomaly_alerts (organization_id, agent_id, rule_id, severity, summary, evidence)
+			VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
+			call.OrganizationID, call.AgentID, ruleID, entry.severity, entry.summary, string(encoded)); err != nil {
+			return err
+		}
+	}
+	eventPayload, err := auditchain.Canonical(map[string]any{
+		"decision_id": call.DecisionID,
+		"rules":       order,
+		"ruleset":     report.Ruleset,
+		"verdict":     report.Verdict,
+	})
+	if err != nil {
+		return err
+	}
+	return appendAudit(ctx, tx, call.OrganizationID, call.AgentID, call.ExecutionID, "content.flagged", eventPayload, occurred)
+}
+
+var severityRank = map[string]int{"low": 1, "medium": 2, "high": 3, "critical": 4}
 
 // markFailed records a dispatched execution that did not complete. The
 // error kind is stored, not its message.
@@ -773,8 +864,9 @@ func consumeApproval(ctx context.Context, tx pgx.Tx, call authz.Executable, exec
 
 func storedResult(metadata string) (authz.ExecuteResult, error) {
 	var envelope struct {
-		Adapter string         `json:"adapter"`
-		Result  map[string]any `json:"result"`
+		Adapter  string           `json:"adapter"`
+		Result   map[string]any   `json:"result"`
+		Analysis *analysis.Report `json:"analysis"`
 	}
 	if err := json.Unmarshal([]byte(metadata), &envelope); err != nil {
 		return authz.ExecuteResult{}, err
@@ -782,7 +874,7 @@ func storedResult(metadata string) (authz.ExecuteResult, error) {
 	if envelope.Adapter == "" {
 		return authz.ExecuteResult{}, errors.New("stored execution has no adapter result")
 	}
-	return authz.ExecuteResult{Outcome: "allow", Adapter: envelope.Adapter, Result: envelope.Result}, nil
+	return authz.ExecuteResult{Outcome: "allow", Adapter: envelope.Adapter, Result: envelope.Result, Analysis: envelope.Analysis}, nil
 }
 
 func nullUUID(value string) any {
@@ -843,6 +935,6 @@ func (d Decisions) Load(ctx context.Context, organizationID string, agentID stri
 	return d.DB.LoadDecision(ctx, organizationID, agentID, decisionID)
 }
 
-func (d Decisions) Finish(ctx context.Context, call authz.Executable, ready func() error, run func() (map[string]any, error)) (authz.ExecuteResult, error) {
+func (d Decisions) Finish(ctx context.Context, call authz.Executable, ready func() error, run func() (authz.Outcome, error)) (authz.ExecuteResult, error) {
 	return d.DB.Finish(ctx, call, ready, run)
 }

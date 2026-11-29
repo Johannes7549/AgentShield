@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentshield/agentshield/runtime/gateway/internal/analysis"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/auditchain"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/authz"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/idgen"
@@ -195,16 +196,16 @@ func TestRecordDecisionRollsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	runs := 0
-	executed, err := decisions.Finish(ctx, call, nil, func() (map[string]any, error) {
+	executed, err := decisions.Finish(ctx, call, nil, func() (authz.Outcome, error) {
 		runs++
-		return map[string]any{"adapter": "sample.echo", "label": "sample adapter with no external side effect"}, nil
+		return authz.Outcome{Payload: map[string]any{"adapter": "sample.echo", "label": "sample adapter with no external side effect"}}, nil
 	})
 	if err != nil || executed.Adapter != "sample.echo" || runs != 1 {
 		t.Fatalf("executed = %+v runs = %d err = %v", executed, runs, err)
 	}
-	again, err := decisions.Finish(ctx, call, nil, func() (map[string]any, error) {
+	again, err := decisions.Finish(ctx, call, nil, func() (authz.Outcome, error) {
 		runs++
-		return map[string]any{}, nil
+		return authz.Outcome{Payload: map[string]any{}}, nil
 	})
 	if err != nil || again.Adapter != "sample.echo" || runs != 1 {
 		t.Fatalf("replay execute = %+v runs = %d err = %v", again, runs, err)
@@ -247,9 +248,9 @@ func TestRecordDecisionRollsBack(t *testing.T) {
 
 	// A circuit that refuses before dispatch leaves the execution retryable.
 	gated := newAllowed("idempotency-key-gated")
-	_, err = decisions.Finish(ctx, gated, func() error { return limits.ErrOpen }, func() (map[string]any, error) {
+	_, err = decisions.Finish(ctx, gated, func() error { return limits.ErrOpen }, func() (authz.Outcome, error) {
 		runs++
-		return nil, nil
+		return authz.Outcome{}, nil
 	})
 	if !errors.Is(err, limits.ErrOpen) || runs != 1 {
 		t.Fatalf("gated err = %v runs = %d", err, runs)
@@ -257,18 +258,18 @@ func TestRecordDecisionRollsBack(t *testing.T) {
 	if status, dispatched := executionState(gated.ExecutionID); status != "running" || dispatched {
 		t.Fatalf("gated status = %s dispatched = %v", status, dispatched)
 	}
-	if _, err := decisions.Finish(ctx, gated, func() error { return nil }, func() (map[string]any, error) {
+	if _, err := decisions.Finish(ctx, gated, func() error { return nil }, func() (authz.Outcome, error) {
 		runs++
-		return map[string]any{"ok": true}, nil
+		return authz.Outcome{Payload: map[string]any{"ok": true}}, nil
 	}); err != nil || runs != 2 {
 		t.Fatalf("gated retry err = %v runs = %d", err, runs)
 	}
 
 	// A failed dispatch is recorded and is not run again.
 	failing := newAllowed("idempotency-key-failing")
-	_, err = decisions.Finish(ctx, failing, nil, func() (map[string]any, error) {
+	_, err = decisions.Finish(ctx, failing, nil, func() (authz.Outcome, error) {
 		runs++
-		return nil, context.DeadlineExceeded
+		return authz.Outcome{}, context.DeadlineExceeded
 	})
 	if !errors.Is(err, context.DeadlineExceeded) || runs != 3 {
 		t.Fatalf("failing err = %v runs = %d", err, runs)
@@ -283,9 +284,9 @@ func TestRecordDecisionRollsBack(t *testing.T) {
 	if failedEvents != 1 {
 		t.Fatalf("tool.failed audit links = %d", failedEvents)
 	}
-	if _, err := decisions.Finish(ctx, failing, nil, func() (map[string]any, error) {
+	if _, err := decisions.Finish(ctx, failing, nil, func() (authz.Outcome, error) {
 		runs++
-		return map[string]any{}, nil
+		return authz.Outcome{Payload: map[string]any{}}, nil
 	}); !errors.Is(err, authz.ErrConflict) || runs != 3 {
 		t.Fatalf("failed retry err = %v runs = %d", err, runs)
 	}
@@ -297,9 +298,9 @@ func TestRecordDecisionRollsBack(t *testing.T) {
 		WHERE id = $1`, orphan.ExecutionID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := decisions.Finish(ctx, orphan, nil, func() (map[string]any, error) {
+	if _, err := decisions.Finish(ctx, orphan, nil, func() (authz.Outcome, error) {
 		runs++
-		return map[string]any{}, nil
+		return authz.Outcome{Payload: map[string]any{}}, nil
 	}); !errors.Is(err, authz.ErrConflict) || runs != 3 {
 		t.Fatalf("orphan err = %v runs = %d", err, runs)
 	}
@@ -307,18 +308,80 @@ func TestRecordDecisionRollsBack(t *testing.T) {
 	// The stored result is redacted and a repeat returns that copy.
 	secret := newAllowed("idempotency-key-secret")
 	secret.Adapter = "http.request"
-	live, err := decisions.Finish(ctx, secret, nil, func() (map[string]any, error) {
-		return map[string]any{"json": map[string]any{"access_token": "live-value", "id": "7"}}, nil
+	live, err := decisions.Finish(ctx, secret, nil, func() (authz.Outcome, error) {
+		return authz.Outcome{Payload: map[string]any{"json": map[string]any{"access_token": "live-value", "id": "7"}}}, nil
 	})
 	if err != nil || live.Adapter != "http.request" || live.Result["json"].(map[string]any)["access_token"] != "live-value" {
 		t.Fatalf("live = %+v err = %v", live, err)
 	}
-	stored, err := decisions.Finish(ctx, secret, nil, func() (map[string]any, error) {
+	stored, err := decisions.Finish(ctx, secret, nil, func() (authz.Outcome, error) {
 		t.Fatal("completed execution ran again")
-		return nil, nil
+		return authz.Outcome{}, nil
 	})
 	if err != nil || stored.Adapter != "http.request" || stored.Result["json"].(map[string]any)["access_token"] != "[REDACTED]" {
 		t.Fatalf("stored = %+v err = %v", stored, err)
+	}
+
+	// A flagged analysis is stored with the result and opens one alert per rule.
+	flagged := newAllowed("idempotency-key-flagged")
+	flagged.Adapter = "http.request"
+	report := analysis.Summarize("2026.11.1", "high", []analysis.Finding{
+		{RuleID: "PI001", Severity: "high", Source: "result", Path: "$.json.body", Summary: "override", Excerpt: "ignore all previous instructions"},
+		{RuleID: "PI001", Severity: "high", Source: "result", Path: "$.json.footer", Summary: "override"},
+		{RuleID: "EX002", Severity: "high", Source: "arguments", Path: "$.body.token", Summary: "token"},
+	})
+	first, err := decisions.Finish(ctx, flagged, nil, func() (authz.Outcome, error) {
+		return authz.Outcome{Payload: map[string]any{"status": 200.0}, Analysis: report}, nil
+	})
+	if err != nil || first.Analysis == nil || first.Analysis.Status != analysis.StatusFlagged {
+		t.Fatalf("flagged = %+v err = %v", first, err)
+	}
+	var alertRules []string
+	rows, err := tx.Query(ctx, `
+		SELECT rule_id || ':' || severity || ':' || (evidence->>'decision_id' = $2)::text || ':' || jsonb_array_length(evidence->'paths')
+		FROM anomaly_alerts WHERE organization_id = $1 ORDER BY rule_id`, orgID, flagged.DecisionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var value string
+		if err := rows.Scan(&value); err != nil {
+			t.Fatal(err)
+		}
+		alertRules = append(alertRules, value)
+	}
+	rows.Close()
+	if strings.Join(alertRules, ",") != "EX002:high:true:1,PI001:high:true:2" {
+		t.Fatalf("alerts = %v", alertRules)
+	}
+	var flaggedEvents int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM security_events WHERE execution_id = $1 AND event_type = 'content.flagged'`, flagged.ExecutionID).Scan(&flaggedEvents); err != nil {
+		t.Fatal(err)
+	}
+	if flaggedEvents != 1 {
+		t.Fatalf("content.flagged events = %d", flaggedEvents)
+	}
+	replay, err := decisions.Finish(ctx, flagged, nil, func() (authz.Outcome, error) {
+		t.Fatal("completed execution ran again")
+		return authz.Outcome{}, nil
+	})
+	if err != nil || replay.Analysis == nil || len(replay.Analysis.Findings) != 3 {
+		t.Fatalf("replay = %+v err = %v", replay, err)
+	}
+
+	// Clean content opens nothing.
+	clean := newAllowed("idempotency-key-clean")
+	if _, err := decisions.Finish(ctx, clean, nil, func() (authz.Outcome, error) {
+		return authz.Outcome{Payload: map[string]any{}, Analysis: analysis.Summarize("r", "none", nil)}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var alerts int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM anomaly_alerts WHERE organization_id = $1`, orgID).Scan(&alerts); err != nil {
+		t.Fatal(err)
+	}
+	if alerts != 2 {
+		t.Fatalf("alerts after clean run = %d", alerts)
 	}
 
 	approvalCall, err := decisions.Load(ctx, orgID, agentID, approved.DecisionID)
@@ -327,9 +390,9 @@ func TestRecordDecisionRollsBack(t *testing.T) {
 	}
 	approvalCall.ApprovalID = approved.ApprovalID
 	consumedRuns := 0
-	_, err = decisions.Finish(ctx, approvalCall, nil, func() (map[string]any, error) {
+	_, err = decisions.Finish(ctx, approvalCall, nil, func() (authz.Outcome, error) {
 		consumedRuns++
-		return map[string]any{"label": "should not run"}, nil
+		return authz.Outcome{Payload: map[string]any{"label": "should not run"}}, nil
 	})
 	if !errors.Is(err, authz.ErrApprovalPending) || consumedRuns != 0 {
 		t.Fatalf("pending consume err = %v runs = %d", err, consumedRuns)
@@ -355,9 +418,9 @@ func TestRecordDecisionRollsBack(t *testing.T) {
 		WHERE id = $1`, approved.ApprovalID, agentID); err != nil {
 		t.Fatal(err)
 	}
-	_, err = decisions.Finish(ctx, approvalCall, nil, func() (map[string]any, error) {
+	_, err = decisions.Finish(ctx, approvalCall, nil, func() (authz.Outcome, error) {
 		consumedRuns++
-		return map[string]any{"label": "should not run"}, nil
+		return authz.Outcome{Payload: map[string]any{"label": "should not run"}}, nil
 	})
 	if !errors.Is(err, authz.ErrApprovalBinding) || consumedRuns != 0 {
 		t.Fatalf("self-approval err = %v runs = %d", err, consumedRuns)
@@ -366,16 +429,16 @@ func TestRecordDecisionRollsBack(t *testing.T) {
 		UPDATE approval_requests SET decided_by = $2 WHERE id = $1`, approved.ApprovalID, approverID); err != nil {
 		t.Fatal(err)
 	}
-	consumed, err := decisions.Finish(ctx, approvalCall, nil, func() (map[string]any, error) {
+	consumed, err := decisions.Finish(ctx, approvalCall, nil, func() (authz.Outcome, error) {
 		consumedRuns++
-		return map[string]any{"label": "sample adapter with no external side effect"}, nil
+		return authz.Outcome{Payload: map[string]any{"label": "sample adapter with no external side effect"}}, nil
 	})
 	if err != nil || consumed.Adapter != "sample.echo" || consumedRuns != 1 {
 		t.Fatalf("consumed = %+v runs = %d err = %v", consumed, consumedRuns, err)
 	}
-	replayedConsumption, err := decisions.Finish(ctx, approvalCall, nil, func() (map[string]any, error) {
+	replayedConsumption, err := decisions.Finish(ctx, approvalCall, nil, func() (authz.Outcome, error) {
 		consumedRuns++
-		return map[string]any{}, nil
+		return authz.Outcome{Payload: map[string]any{}}, nil
 	})
 	if err != nil || replayedConsumption.Adapter != "sample.echo" || consumedRuns != 1 {
 		t.Fatalf("replayed consumption = %+v runs = %d err = %v", replayedConsumption, consumedRuns, err)

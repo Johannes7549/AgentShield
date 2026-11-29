@@ -379,7 +379,7 @@ func (s *onceStore) Load(context.Context, string, string, string) (authz.Executa
 	}, nil
 }
 
-func (s *onceStore) Finish(_ context.Context, call authz.Executable, ready func() error, run func() (map[string]any, error)) (authz.ExecuteResult, error) {
+func (s *onceStore) Finish(_ context.Context, call authz.Executable, ready func() error, run func() (authz.Outcome, error)) (authz.ExecuteResult, error) {
 	if s.done {
 		return authz.ExecuteResult{DecisionID: call.DecisionID, Outcome: "allow", Adapter: "sample.echo", Result: map[string]any{"replayed": true}}, nil
 	}
