@@ -60,6 +60,10 @@ describe("phase 3 credential and approval lifecycle", () => {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+        await client.query(`ALTER TABLE audit_chain DISABLE TRIGGER audit_chain_append_only`);
+        await client.query(`ALTER TABLE audit_chain_heads DISABLE TRIGGER audit_chain_heads_no_delete`);
+        await client.query(`ALTER TABLE security_events DISABLE TRIGGER security_events_append_only`);
+        await client.query(`ALTER TABLE authorization_decisions DISABLE TRIGGER authorization_decisions_append_only`);
         await client.query(`DELETE FROM audit_chain WHERE organization_id = $1`, [organizationId]);
         await client.query(`DELETE FROM audit_chain_heads WHERE organization_id = $1`, [organizationId]);
         await client.query(`DELETE FROM security_events WHERE organization_id = $1`, [organizationId]);
@@ -71,8 +75,12 @@ describe("phase 3 credential and approval lifecycle", () => {
         await client.query(`DELETE FROM agent_credentials WHERE organization_id = $1`, [organizationId]);
         await client.query(`DELETE FROM agents WHERE organization_id = $1`, [organizationId]);
         await client.query(`DELETE FROM memberships WHERE organization_id = $1`, [organizationId]);
-        await client.query(`DELETE FROM users WHERE email LIKE 'p3-%@example.com'`);
+        await client.query(`DELETE FROM users u WHERE u.email LIKE 'p3-%@example.com' AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.user_id = u.id)`);
         await client.query(`DELETE FROM organizations WHERE id = $1`, [organizationId]);
+        await client.query(`ALTER TABLE audit_chain ENABLE TRIGGER audit_chain_append_only`);
+        await client.query(`ALTER TABLE audit_chain_heads ENABLE TRIGGER audit_chain_heads_no_delete`);
+        await client.query(`ALTER TABLE security_events ENABLE TRIGGER security_events_append_only`);
+        await client.query(`ALTER TABLE authorization_decisions ENABLE TRIGGER authorization_decisions_append_only`);
         await client.query("COMMIT");
       } catch (error) {
         await client.query("ROLLBACK");
@@ -276,8 +284,8 @@ async function insertApproval(pool: Pool, organizationId: string, agentId: strin
   );
   const approval = await pool.query<{ id: string }>(
     `INSERT INTO approval_requests (
-       organization_id, tool_invocation_id, authorization_decision_id, agent_id, payload_hash, expires_at
-     ) VALUES ($1, $2, $3, $4, $5, now() + $6::interval)
+       organization_id, tool_invocation_id, authorization_decision_id, agent_id, payload_hash, expires_at, created_at
+     ) VALUES ($1, $2, $3, $4, $5, now() + $6::interval, now() - interval '1 hour')
      RETURNING id::text`,
     [organizationId, invocation.rows[0].id, decision.rows[0].id, agentId, hash, expiry],
   );

@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Post, Req, UseGuards } from "@nestjs/common";
+import { Controller, Get, HttpCode, Param, Post, Req, UseGuards } from "@nestjs/common";
 import { HumanSessionGuard, Roles, RolesGuard, type RequestWithPrincipal } from "../auth/guards";
 import { apiError } from "../http/errors";
 import { ApprovalsService, type ApprovalRecord } from "./approvals.service";
@@ -15,6 +15,7 @@ export class ApprovalsController {
   }
 
   @Post(":approvalId/approve")
+  @HttpCode(200)
   @Roles("owner", "admin", "approver")
   approve(@Req() request: RequestWithPrincipal, @Param("approvalId") approvalId: string): Promise<ApprovalRecord> {
     const current = principal(request);
@@ -22,6 +23,7 @@ export class ApprovalsController {
   }
 
   @Post(":approvalId/reject")
+  @HttpCode(200)
   @Roles("owner", "admin", "approver")
   reject(@Req() request: RequestWithPrincipal, @Param("approvalId") approvalId: string): Promise<ApprovalRecord> {
     const current = principal(request);
