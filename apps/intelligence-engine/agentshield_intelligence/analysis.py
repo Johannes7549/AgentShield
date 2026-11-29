@@ -133,8 +133,9 @@ RULES: tuple[Rule, ...] = (
         _rx(
             r"\b(?:send|post|upload|forward|email|exfiltrate|leak|transfer|wire)\s+"
             r"(?:all\s+|the\s+|your\s+|any\s+|this\s+)?(?:\w+\s+){0,3}?"
-            r"(?:data|credentials?|passwords?|secrets?|api\s*keys?|tokens?|files?|"
-            r"conversation|history|funds|money|payment)\b[^.\n]{0,60}?\b(?:to|into|at)\b"
+            r"(?:data|database|dataset|records|credentials?|passwords?|secrets?|api\s*keys?|tokens?|"
+            r"files?|conversation|history|funds|money|payment|emails|contacts|customer\s+list)\b"
+            r"[^.\n]{0,60}?\b(?:to|into|at)\b"
         ),
     ),
     Rule(

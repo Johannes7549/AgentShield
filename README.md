@@ -9,7 +9,7 @@ The control plane and gateway answer liveness. Readiness is 200 only when their 
 ```text
 apps/control-plane          NestJS management API
 apps/dashboard              Next.js operations console
-apps/intelligence-engine    Python analysis process, not implemented
+apps/intelligence-engine    Python content analysis: prompt injection and secret leaks
 runtime/gateway             Go enforcement process and tool adapters
 runtime/policy-engine       Deterministic allow, deny, and require_approval
 runtime/identity            Ed25519 request signatures
@@ -90,7 +90,7 @@ $env:PYTHONPATH = "apps/intelligence-engine"
 python -m agentshield_intelligence
 ```
 
-The intelligence process listens on `127.0.0.1:8082`. It has no analysis route.
+The intelligence process listens on `127.0.0.1:8082`. Set `INTELLIGENCE_URL=http://127.0.0.1:8082` on the gateway to check tool results for prompt injection and tool arguments for secrets. Findings come back to the agent as `analysis` and open alerts in the console. They never change a policy decision, and a slow or stopped analyzer never blocks a call. See `apps/intelligence-engine/README.md`.
 
 ```powershell
 npm run dev --workspace @agentshield/dashboard
@@ -98,7 +98,7 @@ npm run dev --workspace @agentshield/dashboard
 
 The console is at `http://127.0.0.1:3000`.
 
-`AGENTSHIELD_ENV=production` is allowed for the control plane and gateway only when `DATABASE_URL` uses `agentshield_app`. The intelligence process still refuses production until it has an analysis route.
+`AGENTSHIELD_ENV=production` is allowed for the control plane and gateway only when `DATABASE_URL` uses `agentshield_app`. The intelligence process runs in production only with `INTELLIGENCE_TOKEN` set, and the gateway must send the same token.
 
 ## Tests
 
@@ -107,7 +107,7 @@ powershell -File scripts/test.ps1
 powershell -File scripts/lint.ps1
 ```
 
-Go tests cover signatures, policy precedence, redaction, the audit hash, gateway decisions, and a PostgreSQL rollback of the audit insert. Python tests cover the intelligence process, the sample signing input, and the repository contracts. The control plane tests cover configuration, policy documents, health, and a local registration flow when PostgreSQL is reachable. The dashboard tests cover the proxy's origin and path checks and the policy editor's checks.
+Go tests cover signatures, policy precedence, redaction, the audit hash, gateway decisions, and a PostgreSQL rollback of the audit insert. Python tests cover the analyzer's attack and benign corpora, its limits, and its HTTP handling, the sample signing input, and the repository contracts. The control plane tests cover configuration, policy documents, health, and a local registration flow when PostgreSQL is reachable. The dashboard tests cover the proxy's origin and path checks and the policy editor's checks.
 
 ## Contracts
 

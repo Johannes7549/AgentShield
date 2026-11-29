@@ -102,7 +102,7 @@ Done in this revision:
 
 Still out of scope:
 
-- Intelligence analysis routes.
+- Intelligence analysis routes. Done in Phase 8.
 - NATS event publishing.
 - Pinning Chainguard MinIO by digest from an unreachable registry.
 
@@ -166,3 +166,20 @@ Still out of scope:
 
 - More than one organization per user.
 - Password reset by email for someone who forgot their password.
+
+## Phase 8 — Content analysis
+
+Done in this revision:
+
+- The intelligence engine checks tool results for prompt injection (PI001–PI010) and tool arguments for secrets (EX001–EX003) with deterministic, versioned rules. It undoes common obfuscation first, keeps matching linear, and has attack and benign test corpora.
+- The gateway sends a successful run's content to the analyzer when `INTELLIGENCE_URL` is set. The report comes back with the result as `analysis`, never changes the decision, and is `unavailable` instead of blocking when the analyzer is slow or down.
+- A flagged report opens one `anomaly_alerts` row per rule and appends `content.flagged`, in the completion transaction.
+- `GET/PATCH /api/v1/alerts` and an Alerts section in the console. Alerts move forward only and each change is audited.
+- The SDKs expose `analysis` and add a warning for the model when content is flagged. The LangGraph node and MCP server pass it through.
+- Production requires a shared token between the gateway and the analyzer.
+
+Still out of scope:
+
+- A model-based classifier. It can sit behind the same `/v1/analyze` contract.
+- Analysis of authorize arguments before a decision, and of content an agent reads outside AgentShield.
+- Moving analysis onto the event stream. See Phase 9.

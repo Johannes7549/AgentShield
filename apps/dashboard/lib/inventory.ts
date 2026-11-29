@@ -3,7 +3,16 @@ import type { Capability } from "./permissions";
 // The console's sections and the services it talks about. Statuses describe
 // what this revision does, not what is planned.
 
-export type SectionId = "overview" | "approvals" | "agents" | "policies" | "chaos" | "audit" | "members" | "account";
+export type SectionId =
+  | "overview"
+  | "approvals"
+  | "alerts"
+  | "agents"
+  | "policies"
+  | "chaos"
+  | "audit"
+  | "members"
+  | "account";
 
 export interface ConsoleSection {
   id: SectionId;
@@ -30,6 +39,12 @@ export const sections: ConsoleSection[] = [
     name: "Approvals",
     summary: "Tool calls that policy held for a human, with the request shown before you decide.",
     requires: "approvals.decide",
+  },
+  {
+    id: "alerts",
+    name: "Alerts",
+    summary: "Content the intelligence engine flagged: injection attempts in tool results and secrets in arguments.",
+    requires: "alerts.read",
   },
   {
     id: "agents",
@@ -80,6 +95,6 @@ export const services: ServiceStatus[] = [
   {
     name: "Intelligence",
     address: "127.0.0.1:8082",
-    readiness: "Not ready. Content analysis is not implemented.",
+    readiness: "Not reached by this console. The gateway calls it when INTELLIGENCE_URL is set. Check GET /health/ready.",
   },
 ];

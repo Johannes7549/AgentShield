@@ -62,7 +62,9 @@ After a signature and nonce succeed, Redis counts 60 requests per agent, 30 call
 
 Canonical arguments larger than 4096 bytes, and the fifth deny for an agent inside ten minutes, open a `security_incidents` row in the same transaction as the decision. Those rules do not change allow, deny, or require_approval. No model score is consulted. Owner, admin, and auditor sessions can list the rows.
 
-`AGENTSHIELD_ENV=production` is allowed for the control plane and gateway when `DATABASE_URL` uses `agentshield_app`. The intelligence process still refuses production.
+`AGENTSHIELD_ENV=production` is allowed for the control plane and gateway when `DATABASE_URL` uses `agentshield_app`. The intelligence process requires `INTELLIGENCE_TOKEN` in production.
+
+Content analysis is advice. The gateway sends a successful run's arguments and result to the intelligence service, records one alert per flagged rule, and returns the report to the agent with the result. A finding never changes allow, deny, or require_approval, and an analyzer that is slow or down yields `unavailable` rather than blocking the call. The absence of a finding is not proof that content is safe.
 
 The chaos harness runs the catalog against the gateway and stores failed when the expected defense is not observed. A missing observation is failed. The probes are fixtures. They do not change an authorization outcome and they do not carry attack payloads.
 

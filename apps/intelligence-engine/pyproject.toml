@@ -1,7 +1,7 @@
 [project]
 name = "agentshield-intelligence"
-version = "0.1.0"
-description = "AgentShield intelligence engine. Analysis is not implemented."
+version = "0.2.0"
+description = "AgentShield intelligence engine: deterministic prompt-injection and secret-leak analysis."
 requires-python = ">=3.11"
 readme = "README.md"
 

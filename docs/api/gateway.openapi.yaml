@@ -385,3 +385,38 @@ components:
         result:
           type: object
           additionalProperties: true
+        analysis:
+          type: object
+          description: |
+            Present when the gateway has INTELLIGENCE_URL. Advice only. It never
+            changes the outcome. unavailable means the analyzer did not answer in time.
+          required: [status]
+          properties:
+            status:
+              type: string
+              enum: [clean, flagged, unavailable]
+            ruleset:
+              type: string
+            verdict:
+              type: string
+              enum: [none, low, medium, high, critical]
+            findings:
+              type: array
+              items:
+                type: object
+                required: [rule_id, severity, source, path, summary]
+                properties:
+                  rule_id:
+                    type: string
+                  severity:
+                    type: string
+                  source:
+                    type: string
+                    enum: [result, arguments]
+                  path:
+                    type: string
+                  summary:
+                    type: string
+                  excerpt:
+                    type: string
+                    description: Injection rules only. Secret rules never quote the match.

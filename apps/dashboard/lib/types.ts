@@ -85,6 +85,17 @@ export interface Experiment {
   finished_at: string | null;
 }
 
+export interface Alert {
+  id: string;
+  agent_id: string | null;
+  rule_id: string;
+  severity: "low" | "medium" | "high" | "critical";
+  summary: string;
+  status: "open" | "acknowledged" | "resolved";
+  evidence: Record<string, unknown>;
+  created_at: string;
+}
+
 export interface CurrentSession {
   user_id: string;
   email: string;

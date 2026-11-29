@@ -5,10 +5,11 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, getJson } from "../lib/api";
 import { sections, services, type SectionId } from "../lib/inventory";
 import { can } from "../lib/permissions";
-import type { Agent, Approval, CurrentSession, Page } from "../lib/types";
+import type { Agent, Alert, Approval, CurrentSession, Page } from "../lib/types";
 import { cn } from "../lib/utils";
 import { Agents } from "./agents";
 import { Approvals } from "./approvals";
+import { Alerts } from "./alerts";
 import { Chaos } from "./chaos";
 import { Account, ChangePassword, Members } from "./members";
 import { Audit, Overview } from "./overview";
@@ -77,6 +78,13 @@ function ConsoleShell() {
   const visible = pendingChange ? [] : sections.filter((item) => !item.requires || can(role, item.requires));
   const shown: SectionId = visible.some((item) => item.id === section) ? section : "overview";
   const pending = (approvals.data?.items ?? []).filter((item) => item.status === "pending").length;
+  const openAlerts = useQuery({
+    queryKey: ["alerts", "open"],
+    queryFn: () => getJson<Page<Alert>>("/alerts?status=open"),
+    enabled: signedIn && can(role, "alerts.read"),
+    refetchInterval: 10000,
+  });
+  const alertCount = openAlerts.data?.items.length ?? 0;
   const agentList = agents.data?.items ?? [];
 
   async function signOut(): Promise<void> {
@@ -107,6 +115,9 @@ function ConsoleShell() {
                   {item.name}
                   {item.id === "approvals" && pending > 0 ? (
                     <span className="rounded bg-amber-400/20 px-1.5 font-mono text-xs text-amber-200">{pending}</span>
+                  ) : null}
+                  {item.id === "alerts" && alertCount > 0 ? (
+                    <span className="rounded bg-rose-400/20 px-1.5 font-mono text-xs text-rose-200">{alertCount}</span>
                   ) : null}
                 </a>
               </li>
@@ -153,6 +164,7 @@ function ConsoleShell() {
             <>
               {shown === "overview" ? <Overview agents={agentList} pendingApprovals={pending} role={role} /> : null}
               {shown === "approvals" ? <Approvals agents={agentList} /> : null}
+              {shown === "alerts" ? <Alerts agents={agentList} role={role} /> : null}
               {shown === "agents" ? <Agents agents={agentList} loaded={agents.isSuccess} role={role} /> : null}
               {shown === "policies" ? <Policies agents={agentList} role={role} /> : null}
               {shown === "chaos" ? <Chaos agents={agentList} /> : null}

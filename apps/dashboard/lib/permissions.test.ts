@@ -4,10 +4,34 @@ import { assignableRoles, can, type Role } from "./permissions";
 
 test("each role sees what the control plane allows it", () => {
   const expected: Record<Role, string[]> = {
-    owner: ["agents.register", "agents.manage", "approvals.decide", "policies.edit", "chaos.run", "events.read", "incidents.read", "audit.read", "members.manage"],
-    admin: ["agents.register", "agents.manage", "approvals.decide", "policies.edit", "chaos.run", "events.read", "incidents.read", "audit.read", "members.manage"],
+    owner: [
+      "agents.register",
+      "agents.manage",
+      "approvals.decide",
+      "policies.edit",
+      "chaos.run",
+      "events.read",
+      "incidents.read",
+      "audit.read",
+      "members.manage",
+      "alerts.read",
+      "alerts.manage",
+    ],
+    admin: [
+      "agents.register",
+      "agents.manage",
+      "approvals.decide",
+      "policies.edit",
+      "chaos.run",
+      "events.read",
+      "incidents.read",
+      "audit.read",
+      "members.manage",
+      "alerts.read",
+      "alerts.manage",
+    ],
     operator: ["agents.register", "events.read"],
-    auditor: ["events.read", "incidents.read", "audit.read"],
+    auditor: ["events.read", "incidents.read", "audit.read", "alerts.read"],
     approver: ["approvals.decide"],
   };
   const all = expected.owner;
