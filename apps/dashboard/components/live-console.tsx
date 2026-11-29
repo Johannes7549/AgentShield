@@ -1,194 +1,215 @@
 "use client";
 
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { FormEvent, useMemo, useState } from "react";
-import { areas } from "../lib/inventory";
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState, type FormEvent } from "react";
+import { ApiError, getJson } from "../lib/api";
+import { sections, services, type SectionId } from "../lib/inventory";
+import type { Agent, Approval, Page } from "../lib/types";
+import { cn } from "../lib/utils";
+import { Agents } from "./agents";
+import { Approvals } from "./approvals";
+import { Chaos } from "./chaos";
+import { Audit, Overview } from "./overview";
+import { Policies } from "./policies";
+import { Button, Notice, field } from "./ui";
 
-const client = new QueryClient();
+const client = new QueryClient({
+  defaultOptions: {
+    queries: {
+      // A 401 or 403 will not fix itself by retrying.
+      retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 2,
+    },
+  },
+});
 
 export function LiveConsole() {
   return (
     <QueryClientProvider client={client}>
-      <ConsoleBody />
+      <ConsoleShell />
     </QueryClientProvider>
   );
 }
 
-function ConsoleBody() {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [signedIn, setSignedIn] = useState(false);
-  const [authError, setAuthError] = useState("");
+function sectionFromHash(): SectionId {
+  if (typeof window === "undefined") {
+    return "overview";
+  }
+  const id = window.location.hash.slice(1);
+  return sections.some((section) => section.id === id) ? (id as SectionId) : "overview";
+}
 
-  const overview = useQuery({
-    queryKey: ["overview", signedIn],
-    enabled: true,
-    refetchInterval: 5000,
-    queryFn: async () => {
-      const [agents, incidents, events, audit] = await Promise.all([
-        fetchJson<{ items: { id: string; status: string }[] }>("/api/control/v1/agents"),
-        fetchJson<{ items: { id: string; severity: string; status: string }[] }>("/api/control/v1/incidents"),
-        fetchJson<{ items: { id: string; event_type: string; occurred_at: string }[] }>("/api/control/v1/events?limit=20"),
-        fetchJson<{ items: { sequence: number; event_hash: string }[] }>("/api/control/v1/audit"),
-      ]);
-      return { agents, incidents, events, audit };
-    },
+function ConsoleShell() {
+  const queryClient = useQueryClient();
+  const [section, setSection] = useState<SectionId>("overview");
+  useEffect(() => {
+    setSection(sectionFromHash());
+    const onHash = () => setSection(sectionFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  // The agent list doubles as the session check: 401 means signed out.
+  const agents = useQuery({
+    queryKey: ["agents"],
+    queryFn: () => getJson<Page<Agent>>("/agents?limit=200"),
+    refetchInterval: 10000,
   });
+  const signedOut = agents.error instanceof ApiError && agents.error.status === 401;
+  const signedIn = agents.isSuccess;
+  const approvals = useQuery({
+    queryKey: ["approvals"],
+    queryFn: () => getJson<Page<Approval>>("/approvals"),
+    enabled: signedIn,
+    refetchInterval: 5000,
+  });
+  const pending = (approvals.data?.items ?? []).filter((item) => item.status === "pending").length;
+  const agentList = agents.data?.items ?? [];
 
-  const bars = useMemo(() => {
-    const items = overview.data?.events.items ?? [];
-    const counts = new Map<string, number>();
-    for (const item of items) {
-      counts.set(item.event_type, (counts.get(item.event_type) ?? 0) + 1);
-    }
-    const max = Math.max(1, ...counts.values());
-    return [...counts.entries()].map(([name, value]) => ({ name, value, width: `${Math.round((value / max) * 100)}%` }));
-  }, [overview.data]);
-
-  async function onSignIn(event: FormEvent): Promise<void> {
-    event.preventDefault();
-    setAuthError("");
-    const response = await fetch("/api/session", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
-    });
-    if (!response.ok) {
-      setAuthError("sign-in failed");
-      return;
-    }
-    setSignedIn(true);
-    await overview.refetch();
-  }
-
-  async function onSignOut(): Promise<void> {
+  async function signOut(): Promise<void> {
     await fetch("/api/session", { method: "DELETE" });
-    setSignedIn(false);
+    queryClient.clear();
+    await agents.refetch();
   }
-
-  async function exportHead(): Promise<void> {
-    await fetch("/api/control/v1/audit/exports", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ destination: "dashboard-local-copy" }),
-    });
-    await overview.refetch();
-  }
-
-  const unauthorized = overview.isError || (overview.data === undefined && overview.isFetched);
 
   return (
-    <div className="space-y-10">
-      <section className="rounded border border-line bg-panel p-4">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-semibold">Operator session</h2>
-            <p className="mt-1 text-sm text-muted">The console calls the control plane through this process. It does not hold agent keys.</p>
-          </div>
-          {signedIn ? (
-            <button type="button" onClick={onSignOut} className="rounded border border-line px-3 py-2 text-sm">
-              Sign out
-            </button>
-          ) : (
-            <form onSubmit={onSignIn} className="flex flex-wrap gap-2">
-              <input
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder="owner@example.com"
-                className="rounded border border-line bg-ink px-3 py-2 text-sm"
-              />
-              <input
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                placeholder="password"
-                className="rounded border border-line bg-ink px-3 py-2 text-sm"
-              />
-              <button type="submit" className="rounded border border-accent px-3 py-2 text-sm text-accent">
-                Sign in
-              </button>
-            </form>
-          )}
+    <div className="min-h-screen md:grid md:grid-cols-[232px_1fr]">
+      <aside className="border-b border-line bg-panel md:border-b-0 md:border-r">
+        <div className="px-5 py-6">
+          <p className="text-xs uppercase tracking-[0.16em] text-muted">AgentShield</p>
+          <p className="mt-2 text-lg font-semibold">Security operations</p>
         </div>
-        {authError ? <p className="mt-2 text-sm text-rose-300">{authError}</p> : null}
-        {unauthorized && !signedIn ? (
-          <p className="mt-2 text-sm text-muted">Sign in to load live counts. Without a session the panels stay empty.</p>
-        ) : null}
-      </section>
-
-      <section className="grid gap-3 md:grid-cols-4">
-        <Stat label="Agents" value={overview.data?.agents.items.length ?? 0} />
-        <Stat label="Open incidents" value={(overview.data?.incidents.items ?? []).filter((item) => item.status === "open").length} />
-        <Stat label="Recent events" value={overview.data?.events.items.length ?? 0} />
-        <Stat label="Audit links" value={overview.data?.audit.items.length ?? 0} />
-      </section>
-
-      <section className="grid gap-6 lg:grid-cols-2">
-        <article className="rounded border border-line bg-panel p-4">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold">Event mix</h2>
-            <p className="font-mono text-xs text-accent">live</p>
-          </div>
-          <div className="mt-4 space-y-3">
-            {bars.length === 0 ? <p className="text-sm text-muted">No events yet.</p> : null}
-            {bars.map((bar) => (
-              <div key={bar.name}>
-                <div className="mb-1 flex justify-between text-xs text-muted">
-                  <span>{bar.name}</span>
-                  <span>{bar.value}</span>
-                </div>
-                <div className="h-2 rounded bg-ink">
-                  <div className="h-2 rounded bg-accent" style={{ width: bar.width }} />
-                </div>
-              </div>
-            ))}
-          </div>
-        </article>
-        <article className="rounded border border-line bg-panel p-4">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold">Audit head</h2>
-            <button type="button" onClick={exportHead} className="rounded border border-line px-2 py-1 text-xs">
-              Export copy
-            </button>
-          </div>
-          <ul className="mt-4 space-y-2 font-mono text-xs text-slate-300">
-            {(overview.data?.audit.items ?? []).slice(0, 5).map((item) => (
-              <li key={`${item.sequence}-${item.event_hash}`}>
-                #{item.sequence} {item.event_hash.slice(0, 16)}…
+        <nav aria-label="Console sections" className="px-3 pb-6">
+          <ul className="flex gap-1 overflow-x-auto md:block md:space-y-1">
+            {sections.map((item) => (
+              <li key={item.id}>
+                <a
+                  href={`#${item.id}`}
+                  aria-current={section === item.id ? "page" : undefined}
+                  className={cn(
+                    "flex items-center justify-between gap-2 whitespace-nowrap rounded px-3 py-2 text-sm text-slate-200 hover:bg-ink",
+                    section === item.id && "bg-ink text-accent",
+                  )}
+                >
+                  {item.name}
+                  {item.id === "approvals" && pending > 0 ? (
+                    <span className="rounded bg-amber-400/20 px-1.5 font-mono text-xs text-amber-200">{pending}</span>
+                  ) : null}
+                </a>
               </li>
             ))}
           </ul>
-        </article>
-      </section>
-
-      <section className="grid gap-3 lg:grid-cols-2">
-        {areas.map((area) => (
-          <article key={area.id} id={area.id} className="rounded border border-line bg-panel p-4">
-            <div className="flex items-baseline justify-between gap-3">
-              <h3 className="font-medium">{area.name}</h3>
-              <p className="font-mono text-xs text-accent">{area.phase}</p>
-            </div>
-            <p className="mt-2 text-sm leading-6 text-muted">{area.status}</p>
-          </article>
-        ))}
-      </section>
+        </nav>
+      </aside>
+      <div className="min-w-0">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-4">
+          <div>
+            <h1 className="text-base font-semibold">{sections.find((item) => item.id === section)?.name}</h1>
+            <p className="text-sm text-muted">{sections.find((item) => item.id === section)?.summary}</p>
+          </div>
+          {signedIn ? (
+            <Button onClick={signOut}>Sign out</Button>
+          ) : null}
+        </header>
+        <main className="px-6 py-8">
+          {signedOut ? (
+            <SignIn onSignedIn={() => void queryClient.invalidateQueries()} />
+          ) : agents.isPending ? (
+            <p className="text-sm text-muted">Loading…</p>
+          ) : agents.isError ? (
+            <Notice>Could not reach the control plane: {agents.error.message}</Notice>
+          ) : (
+            <>
+              {section === "overview" ? <Overview agents={agentList} pendingApprovals={pending} /> : null}
+              {section === "approvals" ? <Approvals agents={agentList} /> : null}
+              {section === "agents" ? <Agents agents={agentList} loaded={agents.isSuccess} /> : null}
+              {section === "policies" ? <Policies agents={agentList} /> : null}
+              {section === "chaos" ? <Chaos agents={agentList} /> : null}
+              {section === "audit" ? <Audit /> : null}
+            </>
+          )}
+        </main>
+      </div>
     </div>
   );
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <article className="rounded border border-line bg-panel p-4">
-      <p className="text-xs uppercase tracking-[0.14em] text-muted">{label}</p>
-      <p className="mt-2 font-mono text-2xl text-slate-100">{value}</p>
-    </article>
-  );
-}
+function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
-async function fetchJson<T>(path: string): Promise<T> {
-  const response = await fetch(path, { cache: "no-store" });
-  if (!response.ok) {
-    throw new Error(`request failed: ${response.status}`);
+  async function submit(event: FormEvent): Promise<void> {
+    event.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      const response = await fetch("/api/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      if (!response.ok) {
+        setError(response.status === 401 ? "Email or password is wrong." : "Sign-in failed.");
+        return;
+      }
+      setPassword("");
+      onSignedIn();
+    } finally {
+      setBusy(false);
+    }
   }
-  return response.json() as Promise<T>;
+
+  return (
+    <div className="mx-auto max-w-md space-y-8">
+      <form onSubmit={submit} className="space-y-4 rounded border border-line bg-panel p-6">
+        <div>
+          <h2 className="text-lg font-semibold">Sign in</h2>
+          <p className="mt-1 text-sm text-muted">
+            The console calls the control plane for you. It never holds agent keys.
+          </p>
+        </div>
+        <label className="block text-xs text-muted">
+          Email
+          <input
+            type="email"
+            autoComplete="username"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            className={`${field} mt-1`}
+            required
+          />
+        </label>
+        <label className="block text-xs text-muted">
+          Password
+          <input
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            className={`${field} mt-1`}
+            required
+          />
+        </label>
+        <Button type="submit" tone="accent" disabled={busy} className="w-full py-2">
+          {busy ? "Signing in…" : "Sign in"}
+        </Button>
+        <Notice>{error}</Notice>
+      </form>
+      <table className="w-full text-left text-sm">
+        <caption className="mb-2 text-left text-xs uppercase tracking-[0.14em] text-muted">Services</caption>
+        <tbody>
+          {services.map((service) => (
+            <tr key={service.name} className="border-t border-line align-top">
+              <th scope="row" className="py-2 pr-3 font-medium">
+                {service.name}
+                <span className="block font-mono text-xs font-normal text-muted">{service.address}</span>
+              </th>
+              <td className="py-2 text-xs text-muted">{service.readiness}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }

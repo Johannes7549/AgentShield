@@ -1,0 +1,84 @@
+// Shapes returned by the control plane. See docs/api/control-plane.openapi.yaml.
+
+export interface Page<T> {
+  items: T[];
+  next_cursor?: string | null;
+}
+
+export interface Agent {
+  id: string;
+  name: string;
+  framework: string;
+  status: "active" | "suspended" | "revoked";
+  credential_status: "active" | "rotated" | "revoked" | "none";
+  registered_at: string;
+  last_activity_at: string | null;
+}
+
+export interface Approval {
+  id: string;
+  agent_id: string;
+  status: "pending" | "approved" | "rejected" | "expired" | "consumed";
+  payload_hash: string;
+  expires_at: string;
+  created_at: string;
+  reason: string | null;
+  request: {
+    tool_name: string;
+    operation: string;
+    resource: string;
+    arguments: Record<string, unknown>;
+    requested_at: string;
+  } | null;
+}
+
+export interface Policy {
+  id: string;
+  name: string;
+  scope: "organization" | "agent";
+  agent_id: string | null;
+  status: "draft" | "active" | "archived";
+  current_version: number;
+}
+
+export interface PolicyWithDocument extends Policy {
+  document: unknown;
+}
+
+export interface Incident {
+  id: string;
+  severity: "low" | "medium" | "high" | "critical";
+  status: "open" | "investigating" | "resolved" | "false_positive";
+  title: string;
+  detection_reason: string;
+}
+
+export interface SecurityEvent {
+  id: string;
+  event_type: string;
+  occurred_at: string;
+}
+
+export interface AuditLink {
+  sequence: number;
+  event_hash: string;
+}
+
+export interface Scenario {
+  id: string;
+  description: string;
+  expected_behavior: string;
+  enabled: boolean;
+}
+
+export interface Experiment {
+  id: string;
+  scenario_id: string;
+  agent_id: string;
+  status: "pending" | "running" | "passed" | "failed" | "error";
+  actual_result?: { reason: string };
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export const FRAMEWORKS = ["python", "typescript", "langgraph", "mcp", "langchain", "crewai", "openai_agents", "custom"] as const;

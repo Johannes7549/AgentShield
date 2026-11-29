@@ -1,7 +1,17 @@
 import { NextResponse } from "next/server";
 import { controlPlaneBase } from "../../../lib/control-plane";
+import { sameOriginWrite } from "../../../lib/proxy-guard";
+
+const COOKIE = "agentshield_session";
+
+function refused(): Response {
+  return NextResponse.json({ error: { code: "forbidden", message: "cross-origin request refused" } }, { status: 403 });
+}
 
 export async function POST(request: Request): Promise<Response> {
+  if (!sameOriginWrite(request.method, request.url, request.headers)) {
+    return refused();
+  }
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") {
     return NextResponse.json({ error: { code: "validation_failed", message: "request body is invalid" } }, { status: 400 });
@@ -16,17 +26,22 @@ export async function POST(request: Request): Promise<Response> {
     return NextResponse.json(payload, { status: response.status });
   }
   const result = NextResponse.json({ organization_id: payload.organization_id, expires_at: payload.expires_at });
-  result.cookies.set("agentshield_session", payload.token, {
+  const expires = new Date(payload.expires_at);
+  result.cookies.set(COOKIE, payload.token, {
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: "strict",
     path: "/",
-    secure: false,
+    secure: process.env.NODE_ENV === "production",
+    ...(Number.isNaN(expires.getTime()) ? {} : { expires }),
   });
   return result;
 }
 
-export async function DELETE(): Promise<Response> {
+export async function DELETE(request: Request): Promise<Response> {
+  if (!sameOriginWrite(request.method, request.url, request.headers)) {
+    return refused();
+  }
   const result = NextResponse.json({ status: "ok" });
-  result.cookies.set("agentshield_session", "", { httpOnly: true, path: "/", maxAge: 0 });
+  result.cookies.set(COOKIE, "", { httpOnly: true, sameSite: "strict", path: "/", maxAge: 0 });
   return result;
 }

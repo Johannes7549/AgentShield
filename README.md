@@ -2,13 +2,13 @@
 
 AgentShield is a security and reliability layer for autonomous agents. Tool calls are authenticated, authorized, and recorded outside the agent that requested them. This repository implements that path for registered agents, the `sample.echo` adapter, and an `http.request` adapter that reaches only configured hosts, injects their credentials, and refuses internal networks. Owners can rotate, suspend, and revoke credentials. An approver can approve or reject a pending request, and the gateway consumes an approval once. Signed calls are counted against request, tool-call, and token budgets. Repeated adapter failures open a circuit. Oversized arguments and a burst of denies open incidents that an auditor can list. An owner or admin can run a chaos scenario, and a missing observation is stored as a failure. Python and TypeScript clients sign the request. LangGraph and MCP forward tool calls through those clients and cannot run a tool locally. LangChain and CrewAI are not integrated.
 
-The control plane and gateway answer liveness. Readiness is 200 only when their databases answer. The dashboard loads live control-plane data after sign-in. `AGENTSHIELD_ENV=production` requires `DATABASE_URL` to use the `agentshield_app` role.
+The control plane and gateway answer liveness. Readiness is 200 only when their databases answer. The dashboard is an operations console: after sign-in it streams events, lists approvals with the request under review, and lets an operator approve or reject, register and revoke agents, edit policies, and run chaos scenarios. `AGENTSHIELD_ENV=production` requires `DATABASE_URL` to use the `agentshield_app` role.
 
 ## Layout
 
 ```text
 apps/control-plane          NestJS management API
-apps/dashboard              Next.js console shell
+apps/dashboard              Next.js operations console
 apps/intelligence-engine    Python analysis process, not implemented
 runtime/gateway             Go enforcement process and tool adapters
 runtime/policy-engine       Deterministic allow, deny, and require_approval
@@ -105,7 +105,7 @@ powershell -File scripts/test.ps1
 powershell -File scripts/lint.ps1
 ```
 
-Go tests cover signatures, policy precedence, redaction, the audit hash, gateway decisions, and a PostgreSQL rollback of the audit insert. Python tests cover the intelligence process, the sample signing input, and the repository contracts. The control plane tests cover configuration, policy documents, health, and a local registration flow when PostgreSQL is reachable. The dashboard test checks that the shell does not describe the gateway as ready.
+Go tests cover signatures, policy precedence, redaction, the audit hash, gateway decisions, and a PostgreSQL rollback of the audit insert. Python tests cover the intelligence process, the sample signing input, and the repository contracts. The control plane tests cover configuration, policy documents, health, and a local registration flow when PostgreSQL is reachable. The dashboard tests cover the proxy's origin and path checks and the policy editor's checks.
 
 ## Contracts
 
