@@ -144,3 +144,24 @@ test("execute sends an approval id only when asked", async () => {
   assert.equal(seen[0]?.includes("approval_id"), false);
   assert.equal(seen[1]?.includes("approval_id"), true);
 });
+
+test("callTool sends the authorized arguments to execute", async () => {
+  const bodies: Record<string, Record<string, unknown>> = {};
+  const transport: Transport = async (url, body) => {
+    bodies[url.slice(url.lastIndexOf("/") + 1)] = JSON.parse(body.toString("utf8"));
+    const payload = url.endsWith("/execute")
+      ? { decision_id: DECISION, outcome: "allow", adapter: "http.request", result: {} }
+      : { decision_id: DECISION, outcome: "allow", explanation: { reason: "allowed" } };
+    return { status: 200, body: Buffer.from(JSON.stringify(payload)) };
+  };
+  const args = { query: { q: "shoes" }, headers: { Accept: "application/json" } };
+  await client(transport).callTool({
+    toolName: "http.request",
+    operation: "http.get",
+    resource: "https://api.example.com/search",
+    arguments: args,
+  });
+  assert.deepEqual(bodies.authorize?.arguments, args);
+  assert.deepEqual(bodies.execute?.arguments, args);
+  assert.equal("approval_id" in (bodies.execute ?? {}), false);
+});

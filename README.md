@@ -1,6 +1,6 @@
 # AgentShield
 
-AgentShield is a security and reliability layer for autonomous agents. Tool calls are authenticated, authorized, and recorded outside the agent that requested them. This repository implements that path for one registered agent and the `sample.echo` adapter. Owners can rotate, suspend, and revoke credentials. An approver can approve or reject a pending request, and the gateway consumes an approval once. Signed calls are counted against request, tool-call, and token budgets. Repeated adapter failures open a circuit. Oversized arguments and a burst of denies open incidents that an auditor can list. An owner or admin can run a chaos scenario, and a missing observation is stored as a failure. Python and TypeScript clients sign the request. LangGraph and MCP forward tool calls through those clients and cannot run a tool locally. LangChain and CrewAI are not integrated.
+AgentShield is a security and reliability layer for autonomous agents. Tool calls are authenticated, authorized, and recorded outside the agent that requested them. This repository implements that path for registered agents, the `sample.echo` adapter, and an `http.request` adapter that reaches only configured hosts, injects their credentials, and refuses internal networks. Owners can rotate, suspend, and revoke credentials. An approver can approve or reject a pending request, and the gateway consumes an approval once. Signed calls are counted against request, tool-call, and token budgets. Repeated adapter failures open a circuit. Oversized arguments and a burst of denies open incidents that an auditor can list. An owner or admin can run a chaos scenario, and a missing observation is stored as a failure. Python and TypeScript clients sign the request. LangGraph and MCP forward tool calls through those clients and cannot run a tool locally. LangChain and CrewAI are not integrated.
 
 The control plane and gateway answer liveness. Readiness is 200 only when their databases answer. The dashboard loads live control-plane data after sign-in. `AGENTSHIELD_ENV=production` requires `DATABASE_URL` to use the `agentshield_app` role.
 
@@ -10,7 +10,7 @@ The control plane and gateway answer liveness. Readiness is 200 only when their 
 apps/control-plane          NestJS management API
 apps/dashboard              Next.js console shell
 apps/intelligence-engine    Python analysis process, not implemented
-runtime/gateway             Go enforcement process
+runtime/gateway             Go enforcement process and tool adapters
 runtime/policy-engine       Deterministic allow, deny, and require_approval
 runtime/identity            Ed25519 request signatures
 sdk/python                  Python client. Signs the raw body it sends
@@ -78,6 +78,8 @@ $env:DATABASE_URL = "postgres://agentshield:agentshield@127.0.0.1:5432/agentshie
 $env:REDIS_URL = "redis://127.0.0.1:6379/0"
 go run ./runtime/gateway/cmd/gateway
 ```
+
+Set `GATEWAY_TOOLS_CONFIG` to a tools file such as `docs/examples/gateway-tools.json` to enable `http.request`. `runtime/gateway/README.md` describes the file and the adapter's limits.
 
 `examples/sample-agent/` uses the Python SDK to call `sample.echo`. `integrations/langgraph` and `integrations/mcp` are the framework entry points. Both call the SDK and refuse a local tool function.
 

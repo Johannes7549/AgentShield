@@ -119,13 +119,26 @@ export class Client {
     return decisionFrom(payload, idempotencyKey);
   }
 
-  async execute(decisionId: string, idempotencyKey: string, approvalId?: string): Promise<ExecuteResult> {
-    const requestBody: Record<string, string> = {
+  /**
+   * Execute an allowed or approved decision. Adapters that use arguments,
+   * such as http.request, need the same arguments that were authorized. The
+   * gateway compares their hash with the decision and refuses a mismatch.
+   */
+  async execute(
+    decisionId: string,
+    idempotencyKey: string,
+    approvalId?: string,
+    args?: Record<string, unknown>,
+  ): Promise<ExecuteResult> {
+    const requestBody: Record<string, unknown> = {
       decision_id: decisionId,
       idempotency_key: idempotencyKey,
     };
     if (approvalId !== undefined) {
       requestBody.approval_id = approvalId;
+    }
+    if (args !== undefined) {
+      requestBody.arguments = args;
     }
     const body = encodeJson(requestBody);
     const payload = await this.post("/api/v1/runtime/execute", body, this.clock());
@@ -152,7 +165,7 @@ export class Client {
   }): Promise<ExecuteResult> {
     const decision = await this.authorize(input);
     if (decision.outcome === "allow") {
-      return this.execute(decision.decisionId, decision.idempotencyKey);
+      return this.execute(decision.decisionId, decision.idempotencyKey, undefined, input.arguments);
     }
     if (decision.outcome === "deny") {
       throw new Denied(decision);

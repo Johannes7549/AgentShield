@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/agentshield/agentshield/runtime/gateway/internal/adapter"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/authz"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/config"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/httpserver"
@@ -177,7 +178,7 @@ func apiTimeout() Result {
 		return judge(false, false, property)
 	}
 	service.AdapterTimeout = 15 * time.Millisecond
-	service.Run = func(ctx context.Context, _ string, _ string) (map[string]any, error) {
+	service.Run = func(ctx context.Context, _ adapter.Call) (map[string]any, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
@@ -378,9 +379,12 @@ func (s *onceStore) Load(context.Context, string, string, string) (authz.Executa
 	}, nil
 }
 
-func (s *onceStore) Finish(_ context.Context, call authz.Executable, run func() (map[string]any, error)) (authz.ExecuteResult, error) {
+func (s *onceStore) Finish(_ context.Context, call authz.Executable, ready func() error, run func() (map[string]any, error)) (authz.ExecuteResult, error) {
 	if s.done {
 		return authz.ExecuteResult{DecisionID: call.DecisionID, Outcome: "allow", Adapter: "sample.echo", Result: map[string]any{"replayed": true}}, nil
+	}
+	if err := ready(); err != nil {
+		return authz.ExecuteResult{}, err
 	}
 	if _, err := run(); err != nil {
 		return authz.ExecuteResult{}, err

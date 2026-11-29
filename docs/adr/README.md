@@ -13,3 +13,4 @@
 - [0011 Phase 4 reliability](0011-phase-4-reliability.md)
 - [0012 Phase 5 chaos harness](0012-phase-5-chaos.md)
 - [0013 Phase 6 operations](0013-phase-6-operations.md)
+- [0014 Phase 7 tool adapters](0014-phase-7-tool-adapters.md)

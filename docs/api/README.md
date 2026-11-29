@@ -17,7 +17,7 @@ These OpenAPI documents are the target contract. Implementation status is separa
 | `GET /api/v1/events` | control plane | Implemented for owner, admin, auditor, and operator |
 | `GET /api/v1/audit`, audit head export | control plane | Implemented for owner, admin, and auditor |
 | `POST /api/v1/runtime/authorize` | gateway | Implemented |
-| `POST /api/v1/runtime/execute` | gateway | Implemented for `sample.echo` only. Other tools return 501 |
+| `POST /api/v1/runtime/execute` | gateway | Implemented for `sample.echo` and, when `GATEWAY_TOOLS_CONFIG` enables it, `http.request`. Other tools return 501 |
 | `POST /api/v1/chaos/experiments`, `GET /api/v1/chaos/experiments/{experimentId}` | control plane | Implemented for owner and admin. A missing observation is failed |
 
 The intelligence service publishes no analysis route. `analyze_untrusted_content` raises `AnalysisUnavailable`.

@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agentshield/agentshield/runtime/gateway/internal/adapter"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/authz"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/config"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/httpserver"
@@ -25,6 +26,13 @@ func main() {
 		slog.Error("configuration", "error", err.Error())
 		os.Exit(1)
 	}
+
+	registry, err := adapter.Load(cfg.ToolsConfigPath, os.Getenv, cfg.Environment == "production")
+	if err != nil {
+		slog.Error("tools", "error", err.Error())
+		os.Exit(1)
+	}
+	slog.Info("tools", "adapters", registry.Names())
 
 	var authorizer httpserver.Authorizer
 	var ready func(context.Context) error
@@ -51,6 +59,7 @@ func main() {
 			Nonces:    nonce.New(client),
 			Limits:    limits.NewLimiter(client),
 			Breaker:   limits.NewBreaker(client),
+			Adapters:  registry,
 		}
 		ready = func(ctx context.Context) error {
 			if err := pool.Ping(ctx); err != nil {
