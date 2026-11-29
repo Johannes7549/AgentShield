@@ -166,6 +166,35 @@ export class PoliciesService {
     return result.rows[0] ? toPolicy(result.rows[0]) : undefined;
   }
 
+  /** The policy and the document of its current version. */
+  async getWithDocument(
+    organizationId: string,
+    policyId: string,
+  ): Promise<(PolicyRecord & { document: unknown }) | undefined> {
+    const pool = this.requirePool();
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await setOrganization(client, organizationId);
+      const result = await client.query<PolicyRow & { document: unknown }>(
+        `SELECT p.id::text, p.organization_id::text, p.name, p.scope, p.agent_id::text, p.status,
+                v.version AS current_version, v.document
+         FROM security_policies p
+         JOIN policy_versions v ON v.id = p.current_version_id AND v.organization_id = p.organization_id
+         WHERE p.organization_id = $1 AND p.id = $2`,
+        [organizationId, policyId],
+      );
+      await client.query("COMMIT");
+      const row = result.rows[0];
+      return row ? { ...toPolicy(row), document: row.document } : undefined;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw apiError(500, "internal_error", "internal error");
+    } finally {
+      client.release();
+    }
+  }
+
   private document(value: unknown): PolicyDocument {
     try {
       return validatePolicyDocument(value);

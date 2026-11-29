@@ -174,6 +174,21 @@ describe("phase 3 credential and approval lifecycle", () => {
       .set("Authorization", `Bearer ${operatorToken}`);
     expect(operator.status).toBe(403);
 
+    const queue = await request(app.getHttpServer())
+      .get("/api/v1/approvals")
+      .set("Authorization", `Bearer ${approverToken}`);
+    expect(queue.status).toBe(200);
+    const shown = (queue.body.items as { id: string }[]).find((item) => item.id === pending) as Record<string, unknown>;
+    expect(shown.request).toEqual({
+      tool_name: "sample.echo",
+      operation: "sample.echo",
+      resource: "demo",
+      arguments: {},
+      requested_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/),
+    });
+    expect(shown.reason).toBe("approval required");
+    expect(shown.created_at).toEqual(expect.any(String));
+
     const approved = await request(app.getHttpServer())
       .post(`/api/v1/approvals/${pending}/approve`)
       .set("Authorization", `Bearer ${approverToken}`);

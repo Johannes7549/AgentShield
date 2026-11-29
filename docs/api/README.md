@@ -10,15 +10,15 @@ These OpenAPI documents are the target contract. Implementation status is separa
 | `GET /api/health` | dashboard | Implemented, shell status |
 | `POST /api/v1/sessions` | control plane | Implemented for a bootstrapped user |
 | `GET/POST /api/v1/agents`, `GET /api/v1/agents/{agentId}` | control plane | Implemented |
-| `GET/POST /api/v1/policies`, `PUT /api/v1/policies/{policyId}` | control plane | Implemented |
+| `GET/POST /api/v1/policies`, `GET/PUT /api/v1/policies/{policyId}` | control plane | Implemented. GET by id returns the current document |
 | Agent revoke, suspend, and rotate | control plane | Implemented |
-| `GET /api/v1/approvals`, approve, and reject | control plane | Implemented. `POST /api/v1/approvals` stays closed because the gateway inserts the row |
+| `GET /api/v1/approvals`, approve, and reject | control plane | Implemented. The list carries the tool, operation, resource, redacted arguments, and policy reason. `POST /api/v1/approvals` stays closed because the gateway inserts the row |
 | `GET /api/v1/incidents` | control plane | Implemented for owner, admin, and auditor |
 | `GET /api/v1/events` | control plane | Implemented for owner, admin, auditor, and operator |
 | `GET /api/v1/audit`, audit head export | control plane | Implemented for owner, admin, and auditor |
 | `POST /api/v1/runtime/authorize` | gateway | Implemented |
 | `POST /api/v1/runtime/execute` | gateway | Implemented for `sample.echo` and, when `GATEWAY_TOOLS_CONFIG` enables it, `http.request`. Other tools return 501 |
-| `POST /api/v1/chaos/experiments`, `GET /api/v1/chaos/experiments/{experimentId}` | control plane | Implemented for owner and admin. A missing observation is failed |
+| `GET/POST /api/v1/chaos/experiments`, `GET /api/v1/chaos/experiments/{experimentId}`, `GET /api/v1/chaos/scenarios` | control plane | Implemented for owner and admin. A missing observation is failed |
 
 The intelligence service publishes no analysis route. `analyze_untrusted_content` raises `AnalysisUnavailable`.
 

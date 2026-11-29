@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from "@n
 import { z } from "zod";
 import { HumanSessionGuard, Roles, RolesGuard, type RequestWithPrincipal } from "../auth/guards";
 import { apiError } from "../http/errors";
-import { ChaosService, type ExperimentRecord } from "./chaos.service";
+import { ChaosService, type ExperimentRecord, type ScenarioRecord } from "./chaos.service";
 
 const createSchema = z
   .object({
@@ -11,12 +11,24 @@ const createSchema = z
   })
   .strict();
 
-@Controller("v1/chaos/experiments")
+@Controller("v1/chaos")
 @UseGuards(HumanSessionGuard, RolesGuard)
 export class ChaosController {
   constructor(private readonly chaos: ChaosService) {}
 
-  @Post()
+  @Get("scenarios")
+  @Roles("owner", "admin")
+  scenarios(): Promise<{ items: ScenarioRecord[] }> {
+    return this.chaos.scenarios();
+  }
+
+  @Get("experiments")
+  @Roles("owner", "admin")
+  list(@Req() request: RequestWithPrincipal): Promise<{ items: ExperimentRecord[] }> {
+    return this.chaos.list(principal(request).organizationId);
+  }
+
+  @Post("experiments")
   @HttpCode(201)
   @Roles("owner", "admin")
   create(@Req() request: RequestWithPrincipal, @Body() body: unknown): Promise<ExperimentRecord> {
@@ -28,7 +40,7 @@ export class ChaosController {
     return this.chaos.create(current.organizationId, parsed.data.agent_id, parsed.data.scenario_id);
   }
 
-  @Get(":experimentId")
+  @Get("experiments/:experimentId")
   @Roles("owner", "admin")
   get(@Req() request: RequestWithPrincipal, @Param("experimentId") experimentId: string): Promise<ExperimentRecord> {
     if (!/^[0-9a-f-]{36}$/i.test(experimentId)) {

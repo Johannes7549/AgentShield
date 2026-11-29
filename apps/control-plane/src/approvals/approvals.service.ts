@@ -13,6 +13,19 @@ export interface ApprovalRecord {
   status: "pending" | "approved" | "rejected" | "expired" | "consumed";
   payload_hash: string;
   expires_at: string;
+  created_at: string;
+  /** The request waiting for a decision. Arguments are the redacted copy. */
+  request: ApprovalRequestContext | null;
+  /** The policy reason that required approval. */
+  reason: string | null;
+}
+
+export interface ApprovalRequestContext {
+  tool_name: string;
+  operation: string;
+  resource: string;
+  arguments: Record<string, unknown>;
+  requested_at: string;
 }
 
 @Injectable()
@@ -117,6 +130,9 @@ interface ApprovalRow {
   status: ApprovalRecord["status"];
   payload_hash: string;
   expires_at: Date;
+  created_at: Date;
+  request: (Omit<ApprovalRequestContext, "requested_at"> & { requested_at: string }) | null;
+  reason: string | null;
 }
 
 function approvalSelect(): string {
@@ -127,7 +143,25 @@ function approvalSelect(): string {
               WHERE ti.id = approval_requests.tool_invocation_id
                 AND ti.organization_id = approval_requests.organization_id
             ) AS execution_id,
-            status, payload_hash, expires_at
+            (
+              SELECT jsonb_build_object(
+                       'tool_name', ti.tool_name,
+                       'operation', ti.operation,
+                       'resource', ti.resource,
+                       'arguments', ti.arguments_redacted,
+                       'requested_at', to_char(ti.requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                     )
+              FROM tool_invocations ti
+              WHERE ti.id = approval_requests.tool_invocation_id
+                AND ti.organization_id = approval_requests.organization_id
+            ) AS request,
+            (
+              SELECT d.explanation->>'reason'
+              FROM authorization_decisions d
+              WHERE d.id = approval_requests.authorization_decision_id
+                AND d.organization_id = approval_requests.organization_id
+            ) AS reason,
+            status, payload_hash, expires_at, created_at
      FROM approval_requests`;
 }
 
@@ -148,6 +182,9 @@ function toApproval(row: ApprovalRow): ApprovalRecord {
     status: row.status,
     payload_hash: row.payload_hash,
     expires_at: row.expires_at.toISOString(),
+    created_at: row.created_at.toISOString(),
+    request: row.request,
+    reason: row.reason,
   };
 }
 
