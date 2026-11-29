@@ -6,12 +6,14 @@ import request from "supertest";
 import { AppModule } from "./app.module";
 import { hashPassword } from "./auth/passwords";
 import { applicationOptions, configureApp } from "./http/configure-app";
+import { removeTestOrganization } from "./testing/cleanup";
 
 const databaseUrl =
   process.env.AGENTSHIELD_TEST_DATABASE_URL ??
   "postgres://agentshield:agentshield@127.0.0.1:5432/agentshield?sslmode=disable";
 
 const PASSWORD = "local-test-password";
+const CHANGED = "chosen-by-the-member";
 
 describe("phase 11 accounts and agent lifecycle", () => {
   let app: INestApplication | undefined;
@@ -56,33 +58,9 @@ describe("phase 11 accounts and agent lifecycle", () => {
   afterAll(async () => {
     await app?.close();
     if (pool && organizationId) {
-      const client = await pool.connect();
       try {
-        await client.query("BEGIN");
-        await client.query(`ALTER TABLE audit_chain DISABLE TRIGGER audit_chain_append_only`);
-        await client.query(`ALTER TABLE audit_chain_heads DISABLE TRIGGER audit_chain_heads_no_delete`);
-        await client.query(`ALTER TABLE security_events DISABLE TRIGGER security_events_append_only`);
-        await client.query(`DELETE FROM audit_chain WHERE organization_id = $1`, [organizationId]);
-        await client.query(`DELETE FROM audit_chain_heads WHERE organization_id = $1`, [organizationId]);
-        await client.query(`DELETE FROM security_events WHERE organization_id = $1`, [organizationId]);
-        await client.query(`ALTER TABLE audit_chain ENABLE TRIGGER audit_chain_append_only`);
-        await client.query(`ALTER TABLE audit_chain_heads ENABLE TRIGGER audit_chain_heads_no_delete`);
-        await client.query(`ALTER TABLE security_events ENABLE TRIGGER security_events_append_only`);
-        await client.query(`DELETE FROM user_sessions WHERE organization_id = $1`, [organizationId]);
-        await client.query(`DELETE FROM agent_credentials WHERE organization_id = $1`, [organizationId]);
-        await client.query(`DELETE FROM agents WHERE organization_id = $1`, [organizationId]);
-        await client.query(`DELETE FROM memberships WHERE organization_id = $1`, [organizationId]);
-        await client.query(
-          `DELETE FROM users u WHERE u.email LIKE $1 AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.user_id = u.id)`,
-          [`${slug}-%`],
-        );
-        await client.query(`DELETE FROM organizations WHERE id = $1`, [organizationId]);
-        await client.query("COMMIT");
-      } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
+        await removeTestOrganization(pool, organizationId, `${slug}-`);
       } finally {
-        client.release();
         await pool.end();
       }
     }
@@ -124,13 +102,14 @@ describe("phase 11 accounts and agent lifecycle", () => {
     expect(added.status).toBe(201);
     expect(added.body).toMatchObject({ email: `${slug}-admin@example.com`, role: "admin", status: "active" });
     expect(added.body.temporary_password).toEqual(expect.stringMatching(/^[A-Za-z0-9_-]{24}$/));
+    expect(added.body).toMatchObject({ delivery: "temporary_password", must_change_password: true, invitation_pending: false });
     const adminId = added.body.user_id as string;
-    const adminToken = await login(app, `${slug}-admin@example.com`, added.body.temporary_password);
+    const adminToken = await firstLogin(app, `${slug}-admin@example.com`, added.body.temporary_password);
 
     const listed = await request(server).get("/api/v1/members").set("Authorization", `Bearer ${adminToken}`);
     expect(listed.status).toBe(200);
     expect(listed.body.items).toHaveLength(3);
-    expect(JSON.stringify(listed.body)).not.toContain("password");
+    expect(JSON.stringify(listed.body)).not.toMatch(/password_hash|temporary_password|\$argon2/);
 
     const duplicate = await request(server)
       .post("/api/v1/members")
@@ -162,7 +141,7 @@ describe("phase 11 accounts and agent lifecycle", () => {
       .set("Authorization", `Bearer ${adminToken}`)
       .send({ email: `${slug}-approver@example.com`, display_name: "Approver", role: "approver" });
     expect(approver.status).toBe(201);
-    const approverToken = await login(app, `${slug}-approver@example.com`, approver.body.temporary_password);
+    const approverToken = await firstLogin(app, `${slug}-approver@example.com`, approver.body.temporary_password);
 
     const promoted = await request(server)
       .patch(`/api/v1/members/${approver.body.user_id}`)
@@ -184,7 +163,7 @@ describe("phase 11 accounts and agent lifecycle", () => {
     expect(refused.status).toBe(401);
     const blockedLogin = await request(server)
       .post("/api/v1/sessions")
-      .send({ email: `${slug}-approver@example.com`, password: approver.body.temporary_password });
+      .send({ email: `${slug}-approver@example.com`, password: CHANGED });
     expect(blockedLogin.status).toBe(401);
 
     const enabled = await request(server)
@@ -192,7 +171,7 @@ describe("phase 11 accounts and agent lifecycle", () => {
       .set("Authorization", `Bearer ${adminToken}`)
       .send({ status: "active" });
     expect(enabled.status).toBe(200);
-    await login(app, `${slug}-approver@example.com`, approver.body.temporary_password);
+    await login(app, `${slug}-approver@example.com`, CHANGED);
 
     const empty = await request(server).patch(`/api/v1/members/${adminId}`).set("Authorization", `Bearer ${ownerToken}`).send({});
     expect(empty.status).toBe(400);
@@ -203,7 +182,9 @@ describe("phase 11 accounts and agent lifecycle", () => {
     );
     expect(events.rows.map((row) => row.event_type)).toEqual([
       "member.added",
+      "member.password_changed",
       "member.added",
+      "member.password_changed",
       "member.role_changed",
       "member.disabled",
       "member.enabled",
@@ -268,7 +249,7 @@ describe("phase 11 accounts and agent lifecycle", () => {
       `SELECT event_type FROM security_events WHERE agent_id = $1 ORDER BY occurred_at`,
       [id],
     );
-    expect(events.rows.map((row) => row.event_type)).toEqual(["agent.suspended", "agent.resumed", "agent.revoked"]);
+    expect(events.rows.map((row) => row.event_type)).toEqual(["agent.registered", "agent.suspended", "agent.resumed", "agent.revoked"]);
   });
 });
 
@@ -297,4 +278,17 @@ async function login(app: INestApplication, email: string, password: string): Pr
     throw new Error(`login failed with ${response.status}`);
   }
   return response.body.token as string;
+}
+
+/** Signs in with a temporary password and replaces it, as the console requires. */
+async function firstLogin(app: INestApplication, email: string, temporary: string): Promise<string> {
+  const token = await login(app, email, temporary);
+  const changed = await request(app.getHttpServer())
+    .post("/api/v1/sessions/current/password")
+    .set("Authorization", `Bearer ${token}`)
+    .send({ current_password: temporary, new_password: CHANGED });
+  if (changed.status !== 204) {
+    throw new Error(`password change failed with ${changed.status}`);
+  }
+  return token;
 }
