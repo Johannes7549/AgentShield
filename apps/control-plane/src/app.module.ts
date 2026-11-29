@@ -2,6 +2,8 @@ import { Module } from "@nestjs/common";
 import { APP_FILTER, APP_INTERCEPTOR } from "@nestjs/core";
 import { HumanSessionGuard, RolesGuard } from "./auth/guards";
 import { AgentsController } from "./agents/agents.controller";
+import { AlertsController } from "./alerts/alerts.controller";
+import { AlertsService } from "./alerts/alerts.service";
 import { AgentsService } from "./agents/agents.service";
 import { ApprovalsController } from "./approvals/approvals.controller";
 import { ApprovalsService } from "./approvals/approvals.service";
@@ -42,6 +44,7 @@ import { TracingInterceptor } from "./telemetry/tracing.interceptor";
     ChaosController,
     MembersController,
     InvitationsController,
+    AlertsController,
   ],
   providers: [
     {
@@ -70,6 +73,7 @@ import { TracingInterceptor } from "./telemetry/tracing.interceptor";
     AuditService,
     ChaosService,
     MembersService,
+    AlertsService,
     GoChaosRunner,
     { provide: CHAOS_RUNNER, useExisting: GoChaosRunner },
     { provide: APP_FILTER, useClass: ApiExceptionFilter },

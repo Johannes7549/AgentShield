@@ -18,6 +18,7 @@ const ORGANIZATION_TABLES = [
   "approval_requests",
   "authorization_decisions",
   "tool_invocations",
+  "anomaly_alerts",
   "security_incidents",
   "chaos_executions",
   "executions",
