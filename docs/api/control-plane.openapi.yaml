@@ -254,6 +254,95 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorBody"
+  /api/v1/members/{userId}/invitation:
+    post:
+      tags: [Members]
+      operationId: resendInvitation
+      summary: Email a new invitation and close the previous link
+      description: Implemented for owner and admin when SMTP_URL is set. 409 when mail is not configured or the member has no open invitation.
+      security:
+        - humanSession: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "201":
+          description: Invitation sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        "409":
+          $ref: "#/components/responses/Error"
+        "502":
+          description: The mail server refused or did not answer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+  /api/v1/invitations/lookup:
+    post:
+      tags: [Invitations]
+      operationId: lookupInvitation
+      summary: Who an open invitation is for
+      description: Public. The token is sent in the body, never the URL. Unknown, used, and expired tokens all return 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvitationToken"
+      responses:
+        "200":
+          description: Open invitation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [email, display_name, organization_name, expires_at]
+                properties:
+                  email:
+                    type: string
+                  display_name:
+                    type: string
+                  organization_name:
+                    type: string
+                  expires_at:
+                    type: string
+                    format: date-time
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/invitations/accept:
+    post:
+      tags: [Invitations]
+      operationId: acceptInvitation
+      summary: Choose a password and close the invitation
+      description: Public. Works once. The invitee then signs in with POST /api/v1/sessions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/InvitationToken"
+                - type: object
+                  required: [password]
+                  properties:
+                    password:
+                      type: string
+                      minLength: 12
+                      maxLength: 128
+      responses:
+        "204":
+          description: Password set. The link no longer works.
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
   /api/v1/agents:
     get:
       tags: [Agents]
@@ -810,12 +899,22 @@ components:
         expires_at:
           type: string
           format: date-time
+        must_change_password:
+          type: boolean
+          description: The session can only read itself, sign out, and change the password until this is false.
     Role:
       type: string
       enum: [owner, admin, operator, auditor, approver]
+    InvitationToken:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{43}$"
     Member:
       type: object
-      required: [user_id, email, display_name, role, status, joined_at]
+      required: [user_id, email, display_name, role, status, joined_at, invitation_pending, must_change_password]
       properties:
         user_id:
           type: string
@@ -832,6 +931,10 @@ components:
         joined_at:
           type: string
           format: date-time
+        invitation_pending:
+          type: boolean
+        must_change_password:
+          type: boolean
     ErrorBody:
       type: object
       additionalProperties: false

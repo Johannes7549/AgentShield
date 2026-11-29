@@ -10,7 +10,7 @@ import { cn } from "../lib/utils";
 import { Agents } from "./agents";
 import { Approvals } from "./approvals";
 import { Chaos } from "./chaos";
-import { Account, Members } from "./members";
+import { Account, ChangePassword, Members } from "./members";
 import { Audit, Overview } from "./overview";
 import { Policies } from "./policies";
 import { Button, Notice, field } from "./ui";
@@ -57,7 +57,10 @@ function ConsoleShell() {
     refetchInterval: 30000,
   });
   const signedOut = session.error instanceof ApiError && session.error.status === 401;
-  const signedIn = session.isSuccess;
+  // A temporary password must be replaced before anything else. The control
+  // plane refuses every other route until then, so nothing else is loaded.
+  const pendingChange = session.data?.must_change_password === true;
+  const signedIn = session.isSuccess && !pendingChange;
   const role = session.data?.role;
   const agents = useQuery({
     queryKey: ["agents"],
@@ -71,7 +74,7 @@ function ConsoleShell() {
     enabled: signedIn && can(role, "approvals.decide"),
     refetchInterval: 5000,
   });
-  const visible = sections.filter((item) => !item.requires || can(role, item.requires));
+  const visible = pendingChange ? [] : sections.filter((item) => !item.requires || can(role, item.requires));
   const shown: SectionId = visible.some((item) => item.id === section) ? section : "overview";
   const pending = (approvals.data?.items ?? []).filter((item) => item.status === "pending").length;
   const agentList = agents.data?.items ?? [];
@@ -114,8 +117,12 @@ function ConsoleShell() {
       <div className="min-w-0">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-4">
           <div>
-            <h1 className="text-base font-semibold">{sections.find((item) => item.id === shown)?.name}</h1>
-            <p className="text-sm text-muted">{sections.find((item) => item.id === shown)?.summary}</p>
+            <h1 className="text-base font-semibold">
+              {pendingChange ? "Password change required" : sections.find((item) => item.id === shown)?.name}
+            </h1>
+            <p className="text-sm text-muted">
+              {pendingChange ? "One step before you can use the console." : sections.find((item) => item.id === shown)?.summary}
+            </p>
           </div>
           {session.data ? (
             <div className="flex items-center gap-3">
@@ -134,6 +141,14 @@ function ConsoleShell() {
             <p className="text-sm text-muted">Loading…</p>
           ) : session.isError ? (
             <Notice>Could not reach the control plane: {session.error.message}</Notice>
+          ) : session.data && pendingChange ? (
+            <div className="mx-auto max-w-md">
+              <ChangePassword
+                title="Choose your own password"
+                intro="You signed in with a temporary password someone else chose. Replace it to continue."
+                onChanged={() => void queryClient.invalidateQueries()}
+              />
+            </div>
           ) : session.data ? (
             <>
               {shown === "overview" ? <Overview agents={agentList} pendingApprovals={pending} role={role} /> : null}
