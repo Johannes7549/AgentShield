@@ -3,12 +3,14 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { describeError, sendJson } from "../lib/api";
-import { FRAMEWORKS, type Agent } from "../lib/types";
+import { can } from "../lib/permissions";
+import { FRAMEWORKS, type Agent, type Role } from "../lib/types";
 import { Badge, Button, ConfirmButton, Empty, Mono, Notice, Panel, field, shortId, when } from "./ui";
 
 const PUBLIC_KEY = /^[A-Za-z0-9_-]{43}$/;
 
-export function Agents({ agents, loaded }: { agents: Agent[]; loaded: boolean }) {
+export function Agents({ agents, loaded, role }: { agents: Agent[]; loaded: boolean; role?: Role }) {
+  const manage = can(role, "agents.manage");
   const queryClient = useQueryClient();
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [rotating, setRotating] = useState<string | null>(null);
@@ -18,7 +20,8 @@ export function Agents({ agents, loaded }: { agents: Agent[]; loaded: boolean })
   const fail = (error: unknown) => setMessage({ tone: "error", text: describeError(error) });
 
   const lifecycle = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: "suspend" | "revoke" }) => sendJson<Agent>("POST", `/agents/${id}/${action}`),
+    mutationFn: ({ id, action }: { id: string; action: "suspend" | "resume" | "revoke" }) =>
+      sendJson<Agent>("POST", `/agents/${id}/${action}`),
     onSuccess: (agent) => {
       setMessage({ tone: "ok", text: `${agent.name} is now ${agent.status}.` });
       void refresh();
@@ -39,13 +42,15 @@ export function Agents({ agents, loaded }: { agents: Agent[]; loaded: boolean })
 
   return (
     <div className="space-y-6">
-      <Register
-        onDone={(agent) => {
-          setMessage({ tone: "ok", text: `Registered ${agent.name}. Its id is ${agent.id}.` });
-          void refresh();
-        }}
-        onError={fail}
-      />
+      {can(role, "agents.register") ? (
+        <Register
+          onDone={(agent) => {
+            setMessage({ tone: "ok", text: `Registered ${agent.name}. Its id is ${agent.id}.` });
+            void refresh();
+          }}
+          onError={fail}
+        />
+      ) : null}
       <Panel title={`Registered agents (${agents.length})`}>
         {loaded && agents.length === 0 ? <Empty>No agents are registered yet.</Empty> : null}
         <ul className="space-y-3">
@@ -61,7 +66,7 @@ export function Agents({ agents, loaded }: { agents: Agent[]; loaded: boolean })
                     {when(agent.registered_at)} · last activity {when(agent.last_activity_at)}
                   </p>
                 </div>
-                {agent.status !== "revoked" ? (
+                {manage && agent.status !== "revoked" ? (
                   <div className="flex flex-wrap gap-2">
                     <Button onClick={() => setRotating(rotating === agent.id ? null : agent.id)}>Rotate key</Button>
                     {agent.status === "active" ? (
@@ -72,7 +77,16 @@ export function Agents({ agents, loaded }: { agents: Agent[]; loaded: boolean })
                         disabled={lifecycle.isPending}
                         onConfirm={() => lifecycle.mutate({ id: agent.id, action: "suspend" })}
                       />
-                    ) : null}
+                    ) : (
+                      <ConfirmButton
+                        label="Resume"
+                        confirmLabel="Yes, resume"
+                        question="Let this agent call again?"
+                        tone="accent"
+                        disabled={lifecycle.isPending}
+                        onConfirm={() => lifecycle.mutate({ id: agent.id, action: "resume" })}
+                      />
+                    )}
                     <ConfirmButton
                       label="Revoke"
                       confirmLabel="Yes, revoke permanently"

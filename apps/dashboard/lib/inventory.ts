@@ -1,12 +1,16 @@
+import type { Capability } from "./permissions";
+
 // The console's sections and the services it talks about. Statuses describe
 // what this revision does, not what is planned.
 
-export type SectionId = "overview" | "approvals" | "agents" | "policies" | "chaos" | "audit";
+export type SectionId = "overview" | "approvals" | "agents" | "policies" | "chaos" | "audit" | "members" | "account";
 
 export interface ConsoleSection {
   id: SectionId;
   name: string;
   summary: string;
+  /** The section is shown only to roles with this capability. */
+  requires?: Capability;
 }
 
 export interface ServiceStatus {
@@ -25,6 +29,7 @@ export const sections: ConsoleSection[] = [
     id: "approvals",
     name: "Approvals",
     summary: "Tool calls that policy held for a human, with the request shown before you decide.",
+    requires: "approvals.decide",
   },
   {
     id: "agents",
@@ -40,11 +45,24 @@ export const sections: ConsoleSection[] = [
     id: "chaos",
     name: "Chaos",
     summary: "Run catalog scenarios against the gateway's defenses and read the results.",
+    requires: "chaos.run",
   },
   {
     id: "audit",
     name: "Audit",
     summary: "The hash-chained audit log, and an export of its head.",
+    requires: "audit.read",
+  },
+  {
+    id: "members",
+    name: "Members",
+    summary: "Add people, set their role, and disable access.",
+    requires: "members.manage",
+  },
+  {
+    id: "account",
+    name: "Account",
+    summary: "Your role, your session, and your password.",
   },
 ];
 

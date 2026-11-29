@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { controlPlanePath, sameOriginWrite } from "./proxy-guard";
+import { controlPlanePath, hasNoBody, sameOriginWrite } from "./proxy-guard";
 
 const url = "http://127.0.0.1:3000/api/control/v1/approvals/x/approve";
 
@@ -52,4 +52,14 @@ test("only versioned API paths with plain segments are proxied", () => {
   assert.equal(controlPlanePath(["v1", ".."]), null);
   assert.equal(controlPlanePath(["v1", "agents%2F..%2Fsessions"]), null);
   assert.equal(controlPlanePath(["v1", "a", "b", "c", "d", "e", "f"]), null);
+});
+
+test("bodiless statuses are passed through without a body", () => {
+  for (const status of [204, 205, 304]) {
+    assert.equal(hasNoBody(status), true);
+    // The proxy builds exactly this. It must not throw.
+    assert.doesNotThrow(() => new Response(null, { status }));
+  }
+  assert.throws(() => new Response("", { status: 204 }));
+  assert.equal(hasNoBody(200), false);
 });

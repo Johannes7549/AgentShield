@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { controlPlaneFetch } from "../../../../lib/control-plane";
-import { controlPlanePath, sameOriginWrite } from "../../../../lib/proxy-guard";
+import { controlPlanePath, hasNoBody, sameOriginWrite } from "../../../../lib/proxy-guard";
 
 type Context = { params: Promise<{ path: string[] }> };
 
@@ -37,6 +37,9 @@ async function proxy(request: Request, context: Context): Promise<Response> {
       headers: { "Content-Type": contentType, "Cache-Control": "no-store", "X-Accel-Buffering": "no" },
     });
   }
+  if (hasNoBody(response.status)) {
+    return new NextResponse(null, { status: response.status, headers: { "Cache-Control": "no-store" } });
+  }
   const text = await response.text();
   return new NextResponse(text, {
     status: response.status,
@@ -47,3 +50,5 @@ async function proxy(request: Request, context: Context): Promise<Response> {
 export const GET = proxy;
 export const POST = proxy;
 export const PUT = proxy;
+export const PATCH = proxy;
+export const DELETE = proxy;
