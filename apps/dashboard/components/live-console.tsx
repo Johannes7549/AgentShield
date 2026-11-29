@@ -4,11 +4,13 @@ import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tan
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, getJson } from "../lib/api";
 import { sections, services, type SectionId } from "../lib/inventory";
-import type { Agent, Approval, Page } from "../lib/types";
+import { can } from "../lib/permissions";
+import type { Agent, Approval, CurrentSession, Page } from "../lib/types";
 import { cn } from "../lib/utils";
 import { Agents } from "./agents";
 import { Approvals } from "./approvals";
 import { Chaos } from "./chaos";
+import { Account, Members } from "./members";
 import { Audit, Overview } from "./overview";
 import { Policies } from "./policies";
 import { Button, Notice, field } from "./ui";
@@ -48,27 +50,36 @@ function ConsoleShell() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
-  // The agent list doubles as the session check: 401 means signed out.
+  // The current session is the sign-in check: 401 means signed out.
+  const session = useQuery({
+    queryKey: ["session"],
+    queryFn: () => getJson<CurrentSession>("/sessions/current"),
+    refetchInterval: 30000,
+  });
+  const signedOut = session.error instanceof ApiError && session.error.status === 401;
+  const signedIn = session.isSuccess;
+  const role = session.data?.role;
   const agents = useQuery({
     queryKey: ["agents"],
     queryFn: () => getJson<Page<Agent>>("/agents?limit=200"),
+    enabled: signedIn,
     refetchInterval: 10000,
   });
-  const signedOut = agents.error instanceof ApiError && agents.error.status === 401;
-  const signedIn = agents.isSuccess;
   const approvals = useQuery({
     queryKey: ["approvals"],
     queryFn: () => getJson<Page<Approval>>("/approvals"),
-    enabled: signedIn,
+    enabled: signedIn && can(role, "approvals.decide"),
     refetchInterval: 5000,
   });
+  const visible = sections.filter((item) => !item.requires || can(role, item.requires));
+  const shown: SectionId = visible.some((item) => item.id === section) ? section : "overview";
   const pending = (approvals.data?.items ?? []).filter((item) => item.status === "pending").length;
   const agentList = agents.data?.items ?? [];
 
   async function signOut(): Promise<void> {
     await fetch("/api/session", { method: "DELETE" });
     queryClient.clear();
-    await agents.refetch();
+    await session.refetch();
   }
 
   return (
@@ -80,14 +91,14 @@ function ConsoleShell() {
         </div>
         <nav aria-label="Console sections" className="px-3 pb-6">
           <ul className="flex gap-1 overflow-x-auto md:block md:space-y-1">
-            {sections.map((item) => (
+            {visible.map((item) => (
               <li key={item.id}>
                 <a
                   href={`#${item.id}`}
-                  aria-current={section === item.id ? "page" : undefined}
+                  aria-current={shown === item.id ? "page" : undefined}
                   className={cn(
                     "flex items-center justify-between gap-2 whitespace-nowrap rounded px-3 py-2 text-sm text-slate-200 hover:bg-ink",
-                    section === item.id && "bg-ink text-accent",
+                    shown === item.id && "bg-ink text-accent",
                   )}
                 >
                   {item.name}
@@ -103,30 +114,38 @@ function ConsoleShell() {
       <div className="min-w-0">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-4">
           <div>
-            <h1 className="text-base font-semibold">{sections.find((item) => item.id === section)?.name}</h1>
-            <p className="text-sm text-muted">{sections.find((item) => item.id === section)?.summary}</p>
+            <h1 className="text-base font-semibold">{sections.find((item) => item.id === shown)?.name}</h1>
+            <p className="text-sm text-muted">{sections.find((item) => item.id === shown)?.summary}</p>
           </div>
-          {signedIn ? (
-            <Button onClick={signOut}>Sign out</Button>
+          {session.data ? (
+            <div className="flex items-center gap-3">
+              <span className="text-right text-xs text-muted">
+                {session.data.display_name}
+                <span className="block font-mono text-accent">{session.data.role}</span>
+              </span>
+              <Button onClick={signOut}>Sign out</Button>
+            </div>
           ) : null}
         </header>
         <main className="px-6 py-8">
           {signedOut ? (
             <SignIn onSignedIn={() => void queryClient.invalidateQueries()} />
-          ) : agents.isPending ? (
+          ) : session.isPending || (signedIn && agents.isPending) ? (
             <p className="text-sm text-muted">Loading…</p>
-          ) : agents.isError ? (
-            <Notice>Could not reach the control plane: {agents.error.message}</Notice>
-          ) : (
+          ) : session.isError ? (
+            <Notice>Could not reach the control plane: {session.error.message}</Notice>
+          ) : session.data ? (
             <>
-              {section === "overview" ? <Overview agents={agentList} pendingApprovals={pending} /> : null}
-              {section === "approvals" ? <Approvals agents={agentList} /> : null}
-              {section === "agents" ? <Agents agents={agentList} loaded={agents.isSuccess} /> : null}
-              {section === "policies" ? <Policies agents={agentList} /> : null}
-              {section === "chaos" ? <Chaos agents={agentList} /> : null}
-              {section === "audit" ? <Audit /> : null}
+              {shown === "overview" ? <Overview agents={agentList} pendingApprovals={pending} role={role} /> : null}
+              {shown === "approvals" ? <Approvals agents={agentList} /> : null}
+              {shown === "agents" ? <Agents agents={agentList} loaded={agents.isSuccess} role={role} /> : null}
+              {shown === "policies" ? <Policies agents={agentList} role={role} /> : null}
+              {shown === "chaos" ? <Chaos agents={agentList} /> : null}
+              {shown === "audit" ? <Audit /> : null}
+              {shown === "members" ? <Members session={session.data} /> : null}
+              {shown === "account" ? <Account session={session.data} /> : null}
             </>
-          )}
+          ) : null}
         </main>
       </div>
     </div>

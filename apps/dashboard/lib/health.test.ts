@@ -23,7 +23,7 @@ describe("dashboard", () => {
   it("lists the console sections with unique ids", () => {
     assert.deepEqual(
       sections.map((section) => section.name),
-      ["Overview", "Approvals", "Agents", "Policies", "Chaos", "Audit"],
+      ["Overview", "Approvals", "Agents", "Policies", "Chaos", "Audit", "Members", "Account"],
     );
     assert.equal(new Set(sections.map((section) => section.id)).size, sections.length);
   });

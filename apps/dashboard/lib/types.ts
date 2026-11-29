@@ -1,5 +1,9 @@
 // Shapes returned by the control plane. See docs/api/control-plane.openapi.yaml.
 
+import type { Role } from "./permissions";
+
+export type { Role };
+
 export interface Page<T> {
   items: T[];
   next_cursor?: string | null;
@@ -79,6 +83,24 @@ export interface Experiment {
   actual_result?: { reason: string };
   started_at: string | null;
   finished_at: string | null;
+}
+
+export interface CurrentSession {
+  user_id: string;
+  email: string;
+  display_name: string;
+  organization_id: string;
+  role: Role;
+  expires_at: string;
+}
+
+export interface Member {
+  user_id: string;
+  email: string;
+  display_name: string;
+  role: Role;
+  status: "active" | "disabled";
+  joined_at: string;
 }
 
 export const FRAMEWORKS = ["python", "typescript", "langgraph", "mcp", "langchain", "crewai", "openai_agents", "custom"] as const;

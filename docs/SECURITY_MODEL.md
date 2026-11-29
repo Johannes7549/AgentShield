@@ -70,6 +70,7 @@ The chaos harness runs the catalog against the gateway and stores failed when th
 
 - It does not stop prompt injection. No detector is implemented, and a future detector will not be an authorization oracle. Behavioral incidents are not that detector.
 - It does not resume a suspended agent. Revocation is permanent in this revision.
+- Owners and admins manage members. Nobody changes their own role or status, only an owner grants or changes the owner role, and the organization keeps an active owner. A new member's temporary password is returned once and stored only as an Argon2id hash. Disabling a member, signing out, and changing a password end sessions on the server.
 - It executes only `sample.echo` and, when configured, `http.request`. Neither runs a shell or a database query. `http.request` reaches only listed hosts over HTTPS, refuses loopback, private, link-local, and other internal addresses after DNS resolution, does not follow redirects, and does not accept credentials or `Host` from the agent.
 - It isolates `agentshield_app` by organization RLS. The schema owner still bypasses RLS.
 - It does not provide a tamper-proof log against someone who can rewrite the database and every external copy of the head.

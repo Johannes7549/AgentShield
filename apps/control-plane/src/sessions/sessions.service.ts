@@ -1,9 +1,21 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { randomBytes } from "crypto";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
+import { appendAudit } from "../audit/append";
+import type { Principal, Role } from "../auth/guards";
 import { hashPassword, hashSessionToken, verifyPassword } from "../auth/passwords";
 import { DATABASE_POOL } from "../db/database";
+import { setOrganization } from "../db/organization";
 import { apiError } from "../http/errors";
+
+export interface CurrentSession {
+  user_id: string;
+  email: string;
+  display_name: string;
+  organization_id: string;
+  role: Role;
+  expires_at: string;
+}
 
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
@@ -46,6 +58,98 @@ export class SessionsService {
       expires_at: expires.toISOString(),
       organization_id: user.organization_id ?? "",
     };
+  }
+
+  /** Who the current session belongs to, including the caller's role. */
+  async current(principal: Principal): Promise<CurrentSession> {
+    return this.inOrganization(principal.organizationId, async (client) => {
+      const result = await client.query<{ email: string; display_name: string; expires_at: Date }>(
+        `SELECT u.email::text AS email, u.display_name, s.expires_at
+         FROM user_sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = $1 AND s.organization_id = $2 AND s.user_id = $3`,
+        [principal.sessionTokenHash, principal.organizationId, principal.userId],
+      );
+      const row = result.rows[0];
+      if (!row) {
+        throw apiError(401, "unauthenticated", "authentication failed");
+      }
+      return {
+        user_id: principal.userId,
+        email: row.email,
+        display_name: row.display_name,
+        organization_id: principal.organizationId,
+        role: principal.role,
+        expires_at: row.expires_at.toISOString(),
+      };
+    });
+  }
+
+  /** Ends the session that made this request. */
+  async revokeCurrent(principal: Principal): Promise<void> {
+    await this.inOrganization(principal.organizationId, async (client) => {
+      await client.query(
+        `UPDATE user_sessions SET revoked_at = now()
+         WHERE token_hash = $1 AND organization_id = $2 AND revoked_at IS NULL`,
+        [principal.sessionTokenHash, principal.organizationId],
+      );
+    });
+  }
+
+  /**
+   * Changes the caller's own password after checking the current one, and
+   * ends every other session of that user. The calling session stays valid.
+   */
+  async changePassword(principal: Principal, currentPassword: string, newPassword: string): Promise<void> {
+    if (currentPassword === newPassword) {
+      throw apiError(400, "validation_failed", "the new password must differ from the current one");
+    }
+    const stored = await this.pool!.query<{ password_hash: string }>(`SELECT password_hash FROM users WHERE id = $1`, [
+      principal.userId,
+    ]);
+    if (!stored.rows[0] || !(await verifyPassword(stored.rows[0].password_hash, currentPassword))) {
+      throw apiError(403, "forbidden", "current password is wrong");
+    }
+    const passwordHash = await hashPassword(newPassword);
+    await this.inOrganization(principal.organizationId, async (client) => {
+      await client.query(`UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1`, [
+        principal.userId,
+        passwordHash,
+      ]);
+      await client.query(
+        `UPDATE user_sessions SET revoked_at = now()
+         WHERE user_id = $1 AND organization_id = $2 AND token_hash <> $3 AND revoked_at IS NULL`,
+        [principal.userId, principal.organizationId, principal.sessionTokenHash],
+      );
+      await appendAudit(client, {
+        organizationId: principal.organizationId,
+        agentId: null,
+        executionId: null,
+        eventType: "member.password_changed",
+        payload: { user_id: principal.userId },
+      });
+    });
+  }
+
+  private async inOrganization<T>(organizationId: string, work: (client: PoolClient) => Promise<T>): Promise<T> {
+    if (!this.pool) {
+      throw apiError(500, "internal_error", "database is not configured");
+    }
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await setOrganization(client, organizationId);
+      const result = await work(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      if (typeof error === "object" && error !== null && "getStatus" in error) {
+        throw error;
+      }
+      throw apiError(500, "internal_error", "internal error");
+    } finally {
+      client.release();
+    }
   }
 
   private async loginCandidates(email: string): Promise<

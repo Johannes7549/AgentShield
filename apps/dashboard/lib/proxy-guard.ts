@@ -40,6 +40,11 @@ export function sameOriginWrite(
   return headers.get("sec-fetch-site") === "same-origin";
 }
 
+/** Statuses that must not carry a body. A Response with one throws. */
+export function hasNoBody(status: number): boolean {
+  return status === 204 || status === 205 || status === 304;
+}
+
 const SEGMENT = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**

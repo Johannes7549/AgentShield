@@ -134,5 +134,21 @@ Done in this revision:
 
 Still out of scope:
 
-- Resuming a suspended agent and user administration. See Phase 11.
-- Role-aware hiding of actions. The session does not report the caller's role.
+- Resuming a suspended agent and user administration. Done in Phase 11.
+- Role-aware hiding of actions. Done in Phase 11.
+
+## Phase 11 — Accounts and agent lifecycle
+
+Done in this revision:
+
+- `POST /api/v1/agents/{agentId}/resume` returns a suspended agent to active and appends `agent.resumed`. A revoked agent stays revoked.
+- Owners and admins list, add, and change members. New members get a one-time temporary password. The member rules are a pure function with unit tests, and owner rows are locked while they are checked.
+- `GET /api/v1/sessions/current` reports the caller's role. `DELETE` ends the session on the server. `POST /api/v1/sessions/current/password` changes the caller's password and ends their other sessions.
+- The console shows only what the caller's role may use, adds Members and Account sections, and signs out on the server.
+
+Still out of scope:
+
+- Invitations by email. There is no mail service, so the temporary password is handed over by the person who adds the member.
+- Forcing a password change at first sign-in. That needs a column, so it waits for a migration.
+- An audit event for agent registration. Registration writes none today.
+- More than one organization per user.

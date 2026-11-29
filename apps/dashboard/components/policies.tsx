@@ -4,10 +4,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { describeError, getJson, sendJson } from "../lib/api";
 import { POLICY_TEMPLATE, parsePolicyDraft } from "../lib/policy-draft";
-import type { Agent, Page, Policy, PolicyWithDocument } from "../lib/types";
+import { can } from "../lib/permissions";
+import type { Agent, Page, Policy, PolicyWithDocument, Role } from "../lib/types";
 import { Badge, Button, Empty, Mono, Notice, Panel, field, shortId } from "./ui";
 
-export function Policies({ agents }: { agents: Agent[] }) {
+export function Policies({ agents, role }: { agents: Agent[]; role?: Role }) {
+  const editable = can(role, "policies.edit");
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<string | "new" | null>(null);
   const policies = useQuery({ queryKey: ["policies"], queryFn: () => getJson<Page<Policy>>("/policies") });
@@ -19,9 +21,11 @@ export function Policies({ agents }: { agents: Agent[] }) {
       <Panel
         title="Policies"
         action={
-          <Button tone="accent" onClick={() => setSelected("new")}>
-            New policy
-          </Button>
+          editable ? (
+            <Button tone="accent" onClick={() => setSelected("new")}>
+              New policy
+            </Button>
+          ) : undefined
         }
       >
         {policies.isError ? <Notice>{describeError(policies.error)}</Notice> : null}
@@ -50,7 +54,7 @@ export function Policies({ agents }: { agents: Agent[] }) {
           ))}
         </ul>
       </Panel>
-      {selected === "new" ? (
+      {selected === "new" && editable ? (
         <NewPolicy
           agents={agents}
           onCreated={(policy) => {
@@ -59,7 +63,7 @@ export function Policies({ agents }: { agents: Agent[] }) {
           }}
         />
       ) : selected ? (
-        <EditPolicy key={selected} policyId={selected} />
+        <EditPolicy key={selected} policyId={selected} editable={editable} />
       ) : (
         <Panel title="Policy document">
           <Empty>Select a policy to read or change it.</Empty>
@@ -69,7 +73,7 @@ export function Policies({ agents }: { agents: Agent[] }) {
   );
 }
 
-function EditPolicy({ policyId }: { policyId: string }) {
+function EditPolicy({ policyId, editable }: { policyId: string; editable: boolean }) {
   const queryClient = useQueryClient();
   const policy = useQuery({
     queryKey: ["policy", policyId],
@@ -101,9 +105,9 @@ function EditPolicy({ policyId }: { policyId: string }) {
         Saving appends a new version. Earlier versions are kept and cannot be edited. Deny wins over approval, and approval
         wins over allow.
       </p>
-      <PolicyEditor value={text} onChange={setText} />
+      <PolicyEditor value={text} onChange={setText} readOnly={!editable} />
       {!draft.ok && text ? <Notice>{draft.message}</Notice> : null}
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className={editable ? "mt-3 flex flex-wrap gap-2" : "hidden"}>
         <Button
           tone="accent"
           disabled={!draft.ok || text === original || save.isPending}
@@ -187,13 +191,22 @@ function NewPolicy({ agents, onCreated }: { agents: Agent[]; onCreated: (policy:
   );
 }
 
-function PolicyEditor({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+function PolicyEditor({
+  value,
+  onChange,
+  readOnly,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  readOnly?: boolean;
+}) {
   return (
     <label className="block text-xs text-muted">
       Document (JSON). Actions look like <Mono>tickets.read</Mono>.
       <textarea
         value={value}
         onChange={(event) => onChange(event.target.value)}
+        readOnly={readOnly}
         spellCheck={false}
         rows={18}
         className={`${field} mt-1 font-mono text-xs leading-5`}

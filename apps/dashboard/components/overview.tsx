@@ -3,7 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { describeError, getJson, sendJson } from "../lib/api";
-import type { Agent, AuditLink, Incident, Page, SecurityEvent } from "../lib/types";
+import { can } from "../lib/permissions";
+import type { Agent, AuditLink, Incident, Page, Role, SecurityEvent } from "../lib/types";
 import { Badge, Button, Empty, Mono, Notice, Panel, when } from "./ui";
 
 /**
@@ -41,14 +42,22 @@ export function useLiveEvents(enabled: boolean): boolean {
   return live;
 }
 
-export function Overview({ agents, pendingApprovals }: { agents: Agent[]; pendingApprovals: number }) {
-  const live = useLiveEvents(true);
+export function Overview({ agents, pendingApprovals, role }: { agents: Agent[]; pendingApprovals: number; role?: Role }) {
+  const readsEvents = can(role, "events.read");
+  const readsIncidents = can(role, "incidents.read");
+  const live = useLiveEvents(readsEvents);
   const events = useQuery({
     queryKey: ["events"],
     queryFn: () => getJson<Page<SecurityEvent>>("/events?limit=20"),
+    enabled: readsEvents,
     refetchInterval: live ? false : 5000,
   });
-  const incidents = useQuery({ queryKey: ["incidents"], queryFn: () => getJson<Page<Incident>>("/incidents"), refetchInterval: 10000 });
+  const incidents = useQuery({
+    queryKey: ["incidents"],
+    queryFn: () => getJson<Page<Incident>>("/incidents"),
+    enabled: readsIncidents,
+    refetchInterval: 10000,
+  });
   const open = (incidents.data?.items ?? []).filter((item) => item.status === "open" || item.status === "investigating");
 
   const bars = useMemo(() => {
@@ -66,13 +75,22 @@ export function Overview({ agents, pendingApprovals }: { agents: Agent[]; pendin
     <div className="space-y-6">
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Active agents" value={agents.filter((agent) => agent.status === "active").length} />
-        <Stat label="Waiting for approval" value={pendingApprovals} highlight={pendingApprovals > 0} />
-        <Stat label="Open incidents" value={incidents.isError ? "—" : open.length} highlight={open.length > 0} />
-        <Stat label="Recent events" value={events.data?.items.length ?? 0} />
+        <Stat
+          label="Waiting for approval"
+          value={can(role, "approvals.decide") ? pendingApprovals : "—"}
+          highlight={pendingApprovals > 0}
+        />
+        <Stat label="Open incidents" value={readsIncidents && !incidents.isError ? open.length : "—"} highlight={open.length > 0} />
+        <Stat label="Recent events" value={readsEvents ? (events.data?.items.length ?? 0) : "—"} />
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      {!readsEvents && !readsIncidents ? (
+        <p className="text-sm text-muted">Your role does not read events or incidents. Use the sections on the left.</p>
+      ) : null}
+
+      <div className={readsEvents || readsIncidents ? "grid gap-6 lg:grid-cols-2" : "hidden"}>
         <Panel
+          className={readsEvents ? undefined : "hidden"}
           title="Event mix"
           action={<span className="font-mono text-xs text-accent">{live ? "streaming" : "polling every 5s"}</span>}
         >
@@ -93,7 +111,7 @@ export function Overview({ agents, pendingApprovals }: { agents: Agent[]; pendin
           </div>
         </Panel>
 
-        <Panel title="Open incidents">
+        <Panel title="Open incidents" className={readsIncidents ? undefined : "hidden"}>
           {incidents.isError ? <Notice>{describeError(incidents.error)}</Notice> : null}
           {incidents.isSuccess && open.length === 0 ? <Empty>No open incidents.</Empty> : null}
           <ul className="space-y-2">
@@ -112,7 +130,7 @@ export function Overview({ agents, pendingApprovals }: { agents: Agent[]; pendin
         </Panel>
       </div>
 
-      <Panel title="Latest events">
+      <Panel title="Latest events" className={readsEvents ? undefined : "hidden"}>
         {events.isSuccess && events.data.items.length === 0 ? <Empty>No events yet.</Empty> : null}
         <ul className="divide-y divide-line">
           {(events.data?.items ?? []).slice(0, 10).map((event) => (

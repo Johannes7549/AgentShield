@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { controlPlaneBase } from "../../../lib/control-plane";
+import { cookies } from "next/headers";
+import { controlPlaneBase, controlPlaneFetch } from "../../../lib/control-plane";
 import { sameOriginWrite } from "../../../lib/proxy-guard";
 
 const COOKIE = "agentshield_session";
@@ -40,6 +41,11 @@ export async function POST(request: Request): Promise<Response> {
 export async function DELETE(request: Request): Promise<Response> {
   if (!sameOriginWrite(request.method, request.url, request.headers)) {
     return refused();
+  }
+  // End the session on the control plane too, so a copied cookie stops working.
+  const token = (await cookies()).get(COOKIE)?.value;
+  if (token) {
+    await controlPlaneFetch("/api/v1/sessions/current", token, { method: "DELETE" }).catch(() => undefined);
   }
   const result = NextResponse.json({ status: "ok" });
   result.cookies.set(COOKIE, "", { httpOnly: true, sameSite: "strict", path: "/", maxAge: 0 });

@@ -85,6 +85,11 @@ export class AgentsService {
     return this.changeStatus(organizationId, agentId, "suspended");
   }
 
+  /** Lets a suspended agent call again. A revoked agent stays revoked. */
+  async resume(organizationId: string, agentId: string): Promise<AgentRecord> {
+    return this.changeStatus(organizationId, agentId, "active");
+  }
+
   async revoke(organizationId: string, agentId: string): Promise<AgentRecord> {
     return this.changeStatus(organizationId, agentId, "revoked");
   }
@@ -147,7 +152,7 @@ export class AgentsService {
   private async changeStatus(
     organizationId: string,
     agentId: string,
-    next: "suspended" | "revoked",
+    next: "active" | "suspended" | "revoked",
   ): Promise<AgentRecord> {
     await this.transaction(organizationId, async (client) => {
       const status = await lockAgent(client, organizationId, agentId);
@@ -174,7 +179,7 @@ export class AgentsService {
         organizationId,
         agentId,
         executionId: null,
-        eventType: next === "revoked" ? "agent.revoked" : "agent.suspended",
+        eventType: next === "revoked" ? "agent.revoked" : next === "active" ? "agent.resumed" : "agent.suspended",
         payload: { status: next },
       });
     });

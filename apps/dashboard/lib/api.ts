@@ -31,7 +31,7 @@ export async function getJson<T>(path: string): Promise<T> {
   return read<T>(await fetch(`${BASE}${path}`, { cache: "no-store" }));
 }
 
-export async function sendJson<T>(method: "POST" | "PUT", path: string, body?: unknown): Promise<T> {
+export async function sendJson<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
   return read<T>(
     await fetch(`${BASE}${path}`, {
       method,
