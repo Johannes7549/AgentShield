@@ -18,6 +18,7 @@ import (
 	"github.com/agentshield/agentshield/runtime/gateway/internal/idgen"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/jsondoc"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/limits"
+	"github.com/agentshield/agentshield/runtime/gateway/internal/redact"
 	"github.com/agentshield/agentshield/runtime/policy-engine"
 )
 
@@ -189,14 +190,16 @@ func (p *Postgres) LoadDecision(ctx context.Context, organizationID string, agen
 	var call authz.Executable
 	err = tx.QueryRow(ctx, `
 		SELECT d.id::text, d.organization_id::text, d.agent_id::text, d.outcome,
-		       ti.execution_id::text, ti.tool_name, ti.operation, ti.resource, ti.idempotency_key
+		       ti.execution_id::text, ti.tool_name, ti.operation, ti.resource, ti.idempotency_key,
+		       ti.arguments_hash
 		FROM authorization_decisions d
 		JOIN tool_invocations ti
 		  ON ti.id = d.tool_invocation_id AND ti.organization_id = d.organization_id
 		WHERE d.id = $1 AND d.organization_id = $2 AND d.agent_id = $3`,
 		decisionID, organizationID, agentID).Scan(
 		&call.DecisionID, &call.OrganizationID, &call.AgentID, &call.Outcome,
-		&call.ExecutionID, &call.ToolName, &call.Operation, &call.Resource, &call.IdempotencyKey)
+		&call.ExecutionID, &call.ToolName, &call.Operation, &call.Resource, &call.IdempotencyKey,
+		&call.ArgumentsHash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return authz.Executable{}, authz.ErrNotFound
 	}
@@ -209,7 +212,107 @@ func (p *Postgres) LoadDecision(ctx context.Context, organizationID string, agen
 	return call, nil
 }
 
-func (p *Postgres) Finish(ctx context.Context, call authz.Executable, run func() (map[string]any, error)) (authz.ExecuteResult, error) {
+// Finish claims the execution, runs the tool outside any transaction, and
+// records the outcome. The claim commits dispatched_at before the tool runs.
+// An execution that is already claimed, or that failed, is not run again.
+func (p *Postgres) Finish(ctx context.Context, call authz.Executable, ready func() error, run func() (map[string]any, error)) (authz.ExecuteResult, error) {
+	stored, done, err := p.claim(ctx, call, ready)
+	if err != nil || done {
+		return stored, err
+	}
+	payload, runErr := run()
+	if runErr != nil {
+		if err := p.markFailed(ctx, call, runErr); err != nil {
+			return authz.ExecuteResult{}, err
+		}
+		return authz.ExecuteResult{}, runErr
+	}
+	return p.complete(ctx, call, payload)
+}
+
+func adapterName(call authz.Executable) string {
+	if call.Adapter != "" {
+		return call.Adapter
+	}
+	return adapter.SampleEcho
+}
+
+func (p *Postgres) claim(ctx context.Context, call authz.Executable, ready func() error) (authz.ExecuteResult, bool, error) {
+	tx, err := p.db.Begin(ctx)
+	if err != nil {
+		return authz.ExecuteResult{}, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := setOrganization(ctx, tx, call.OrganizationID); err != nil {
+		return authz.ExecuteResult{}, false, err
+	}
+
+	var status, metadata string
+	var dispatched bool
+	err = tx.QueryRow(ctx, `
+		SELECT status, metadata::text, metadata ? 'dispatched_at'
+		FROM executions
+		WHERE organization_id = $1 AND id = $2
+		FOR UPDATE`, call.OrganizationID, call.ExecutionID).Scan(&status, &metadata, &dispatched)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return authz.ExecuteResult{}, false, authz.ErrNotFound
+	}
+	if err != nil {
+		return authz.ExecuteResult{}, false, err
+	}
+	if status == "completed" {
+		result, err := storedResult(metadata)
+		if err != nil {
+			return authz.ExecuteResult{}, false, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return authz.ExecuteResult{}, false, err
+		}
+		result.DecisionID = call.DecisionID
+		return result, true, nil
+	}
+	if dispatched {
+		// A previous attempt reached the tool and its outcome was not
+		// recorded. Running again could repeat a side effect.
+		return authz.ExecuteResult{}, false, authz.ErrConflict
+	}
+	prior := "running"
+	if call.ApprovalID != "" {
+		prior = "awaiting_approval"
+		if status != prior {
+			return authz.ExecuteResult{}, false, authz.ErrConflict
+		}
+		if err := consumeApproval(ctx, tx, call, metadata); err != nil {
+			return authz.ExecuteResult{}, false, err
+		}
+	} else if status != prior {
+		return authz.ExecuteResult{}, false, authz.ErrConflict
+	}
+	if ready != nil {
+		if err := ready(); err != nil {
+			return authz.ExecuteResult{}, false, err
+		}
+	}
+	tag, err := tx.Exec(ctx, `
+		UPDATE executions
+		SET status = 'running',
+		    metadata = metadata || jsonb_build_object('dispatched_at', $3::text, 'adapter', $4::text)
+		WHERE organization_id = $1 AND id = $2 AND status = $5`,
+		call.OrganizationID, call.ExecutionID, time.Now().UTC().Format(time.RFC3339Nano), adapterName(call), prior)
+	if err != nil {
+		return authz.ExecuteResult{}, false, err
+	}
+	if tag.RowsAffected() != 1 {
+		return authz.ExecuteResult{}, false, authz.ErrConflict
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return authz.ExecuteResult{}, false, err
+	}
+	return authz.ExecuteResult{}, false, nil
+}
+
+func (p *Postgres) complete(ctx context.Context, call authz.Executable, payload map[string]any) (authz.ExecuteResult, error) {
+	name := adapterName(call)
 	tx, err := p.db.Begin(ctx)
 	if err != nil {
 		return authz.ExecuteResult{}, err
@@ -218,48 +321,12 @@ func (p *Postgres) Finish(ctx context.Context, call authz.Executable, run func()
 	if err := setOrganization(ctx, tx, call.OrganizationID); err != nil {
 		return authz.ExecuteResult{}, err
 	}
-
-	var status, metadata string
-	err = tx.QueryRow(ctx, `
-		SELECT status, metadata::text
-		FROM executions
-		WHERE organization_id = $1 AND id = $2
-		FOR UPDATE`, call.OrganizationID, call.ExecutionID).Scan(&status, &metadata)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return authz.ExecuteResult{}, authz.ErrNotFound
-	}
+	encoded, err := json.Marshal(map[string]any{"adapter": name, "result": payload})
 	if err != nil {
 		return authz.ExecuteResult{}, err
 	}
-	if status == "completed" {
-		result, err := storedResult(metadata)
-		if err != nil {
-			return authz.ExecuteResult{}, err
-		}
-		if err := tx.Commit(ctx); err != nil {
-			return authz.ExecuteResult{}, err
-		}
-		result.DecisionID = call.DecisionID
-		return result, nil
-	}
-	prior := "running"
-	if call.ApprovalID != "" {
-		prior = "awaiting_approval"
-		if status != prior {
-			return authz.ExecuteResult{}, authz.ErrConflict
-		}
-		if err := consumeApproval(ctx, tx, call, metadata); err != nil {
-			return authz.ExecuteResult{}, err
-		}
-	} else if status != prior {
-		return authz.ExecuteResult{}, authz.ErrConflict
-	}
-	payload, err := run()
-	if err != nil {
-		return authz.ExecuteResult{}, err
-	}
-	envelope := map[string]any{"adapter": adapter.SampleEcho, "result": payload}
-	encoded, err := json.Marshal(envelope)
+	// The stored copy is redacted. It is what a repeated execute returns.
+	redacted, err := redact.JSON(encoded)
 	if err != nil {
 		return authz.ExecuteResult{}, err
 	}
@@ -267,8 +334,8 @@ func (p *Postgres) Finish(ctx context.Context, call authz.Executable, run func()
 	tag, err := tx.Exec(ctx, `
 		UPDATE executions
 		SET status = 'completed', ended_at = $3, metadata = $4::jsonb
-		WHERE organization_id = $1 AND id = $2 AND status = $5`,
-		call.OrganizationID, call.ExecutionID, occurred, string(encoded), prior)
+		WHERE organization_id = $1 AND id = $2 AND status = 'running' AND metadata ? 'dispatched_at'`,
+		call.OrganizationID, call.ExecutionID, occurred, string(redacted))
 	if err != nil {
 		return authz.ExecuteResult{}, err
 	}
@@ -276,7 +343,7 @@ func (p *Postgres) Finish(ctx context.Context, call authz.Executable, run func()
 		return authz.ExecuteResult{}, authz.ErrConflict
 	}
 	eventPayload, err := auditchain.Canonical(map[string]any{
-		"adapter":     adapter.SampleEcho,
+		"adapter":     name,
 		"decision_id": call.DecisionID,
 		"operation":   call.Operation,
 		"resource":    call.Resource,
@@ -294,9 +361,56 @@ func (p *Postgres) Finish(ctx context.Context, call authz.Executable, run func()
 	return authz.ExecuteResult{
 		DecisionID: call.DecisionID,
 		Outcome:    "allow",
-		Adapter:    adapter.SampleEcho,
+		Adapter:    name,
 		Result:     payload,
 	}, nil
+}
+
+// markFailed records a dispatched execution that did not complete. The
+// error kind is stored, not its message.
+func (p *Postgres) markFailed(ctx context.Context, call authz.Executable, runErr error) error {
+	kind := "adapter_error"
+	switch {
+	case errors.Is(runErr, context.DeadlineExceeded):
+		kind = "timeout"
+	case adapter.IsInvalid(runErr):
+		kind = "rejected"
+	}
+	tx, err := p.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := setOrganization(ctx, tx, call.OrganizationID); err != nil {
+		return err
+	}
+	occurred := time.Now().UTC().Truncate(time.Microsecond)
+	tag, err := tx.Exec(ctx, `
+		UPDATE executions
+		SET status = 'failed', ended_at = $3, metadata = metadata || jsonb_build_object('failure', $4::text)
+		WHERE organization_id = $1 AND id = $2 AND status = 'running'`,
+		call.OrganizationID, call.ExecutionID, occurred, kind)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return authz.ErrConflict
+	}
+	eventPayload, err := auditchain.Canonical(map[string]any{
+		"adapter":     adapterName(call),
+		"decision_id": call.DecisionID,
+		"failure":     kind,
+		"operation":   call.Operation,
+		"resource":    call.Resource,
+		"tool_name":   call.ToolName,
+	})
+	if err != nil {
+		return err
+	}
+	if err := appendAudit(ctx, tx, call.OrganizationID, call.AgentID, call.ExecutionID, "tool.failed", eventPayload, occurred); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (p *Postgres) saveOnce(ctx context.Context, record authz.Record) (authz.Saved, error) {
@@ -665,8 +779,8 @@ func storedResult(metadata string) (authz.ExecuteResult, error) {
 	if err := json.Unmarshal([]byte(metadata), &envelope); err != nil {
 		return authz.ExecuteResult{}, err
 	}
-	if envelope.Adapter != adapter.SampleEcho {
-		return authz.ExecuteResult{}, errors.New("stored execution has no sample result")
+	if envelope.Adapter == "" {
+		return authz.ExecuteResult{}, errors.New("stored execution has no adapter result")
 	}
 	return authz.ExecuteResult{Outcome: "allow", Adapter: envelope.Adapter, Result: envelope.Result}, nil
 }
@@ -729,6 +843,6 @@ func (d Decisions) Load(ctx context.Context, organizationID string, agentID stri
 	return d.DB.LoadDecision(ctx, organizationID, agentID, decisionID)
 }
 
-func (d Decisions) Finish(ctx context.Context, call authz.Executable, run func() (map[string]any, error)) (authz.ExecuteResult, error) {
-	return d.DB.Finish(ctx, call, run)
+func (d Decisions) Finish(ctx context.Context, call authz.Executable, ready func() error, run func() (map[string]any, error)) (authz.ExecuteResult, error) {
+	return d.DB.Finish(ctx, call, ready, run)
 }

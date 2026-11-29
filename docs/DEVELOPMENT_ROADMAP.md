@@ -106,3 +106,18 @@ Still out of scope:
 - Intelligence analysis routes.
 - NATS event publishing.
 - Pinning Chainguard MinIO by digest from an unreachable registry.
+
+## Phase 7 — Tool adapters
+
+Done in this revision:
+
+- An adapter registry in the gateway. A tool or operation with no adapter stays 501.
+- Execute binds the authorized arguments by canonical hash. Raw arguments are not stored.
+- Execution is claimed before the adapter runs. A failed or interrupted execution is refused on retry, and `tool.failed` is appended to the audit chain.
+- `http.request`, enabled by `GATEWAY_TOOLS_CONFIG`. It reaches listed hosts only, requires HTTPS, refuses internal addresses after DNS resolution, does not follow redirects, caps the response size, and injects per-host credentials from environment variables.
+- The Python and TypeScript `call_tool` send the authorized arguments to execute.
+
+Still out of scope:
+
+- Prefix or wildcard resource rules in policy. Rules stay exact.
+- SQL, file, and shell adapters.

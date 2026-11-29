@@ -35,6 +35,9 @@ type Config struct {
 	MaxBodyBytes    int64
 	DatabaseURL     string
 	RedisURL        string
+	// ToolsConfigPath names the JSON file that enables adapters beyond
+	// sample.echo. Empty means sample.echo only.
+	ToolsConfigPath string
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -103,6 +106,7 @@ func Load(getenv func(string) string) (Config, error) {
 		MaxBodyBytes:    maxBody,
 		DatabaseURL:     databaseURL,
 		RedisURL:        redisURL,
+		ToolsConfigPath: getenv("GATEWAY_TOOLS_CONFIG"),
 	}, nil
 }
 

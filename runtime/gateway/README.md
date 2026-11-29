@@ -1,14 +1,44 @@
 # Runtime gateway
 
-Go process that will authenticate agents and authorize tool calls. This revision does not register `/api/v1/runtime/authorize` or `/api/v1/runtime/execute`.
+Go process that authenticates agent requests, authorizes tool calls, and runs registered tool adapters.
 
-- `GET /health/live` returns 200 and reports `authorization: not_implemented`.
-- `GET /health/ready` returns 503.
-
-Request signatures, JSON redaction, and audit hashing live beside this process and have unit tests. They are not wired to an HTTP authorization route.
+- `GET /health/live` returns 200.
+- `GET /health/ready` returns 200 when PostgreSQL and Redis answer, and 503 otherwise.
+- `POST /api/v1/runtime/authorize` verifies the signature and nonce, applies budgets, evaluates policy, and records the decision.
+- `POST /api/v1/runtime/execute` runs an allowed or approved decision through its adapter, at most once.
 
 ```powershell
 go run ./runtime/gateway/cmd/gateway
 ```
 
-Default address is `127.0.0.1:8081`. The body limit defaults to 1 MiB and cannot be raised above that. Production mode is refused.
+Default address is `127.0.0.1:8081`. The body limit defaults to 1 MiB and cannot be raised above that.
+
+## Tool adapters
+
+`sample.echo` is always registered. It has no external side effect. Other adapters are enabled by a JSON file:
+
+```powershell
+$env:GATEWAY_TOOLS_CONFIG = "docs/examples/gateway-tools.json"
+```
+
+The example file injects a GitHub credential, so the gateway refuses to start until `AGENTSHIELD_GITHUB_AUTHORIZATION` is set, for example to `Bearer <token>`. A tool with no adapter returns 501. See `docs/adr/0014-phase-7-tool-adapters.md`.
+
+### `http.request`
+
+| Field | Meaning |
+| --- | --- |
+| `operation` | `http.get`, `http.head`, `http.post`, `http.put`, `http.patch`, or `http.delete` |
+| `resource` | Canonical URL, for example `https://api.github.com/repos/octo/hello`. No query, fragment, or userinfo. |
+| `arguments.query` | Object of string or string-list values |
+| `arguments.headers` | Only `Accept`, `Accept-Language`, `If-Match`, `If-None-Match` |
+| `arguments.body` | JSON body for post, put, and patch, at most 256 KiB |
+
+The tools file lists the reachable hosts. Each host can inject headers from environment variables, so the agent never holds the credential:
+
+```json
+{ "http": { "hosts": [ { "host": "api.github.com", "headers": { "Authorization": { "env": "AGENTSHIELD_GITHUB_AUTHORIZATION" } } } ] } }
+```
+
+The adapter refuses plain HTTP and addresses on loopback, private, link-local, and other internal ranges, which it checks after DNS resolution. It does not follow redirects, caps the response size, and has a 5-second deadline by default. `allow_insecure_http` and `allow_private_networks` exist for local development and are refused when `AGENTSHIELD_ENV=production`.
+
+Execute must carry the same `arguments` that were authorized. The gateway compares their canonical hash with the decision and returns 409 on a mismatch. The Python and TypeScript `call_tool` do this for you.

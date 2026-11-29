@@ -176,6 +176,29 @@ class ClientTests(unittest.TestCase):
         client.execute(DECISION, "idem-fixed-key-123", "55555555-5555-4555-8555-555555555555")
         self.assertIn(b"approval_id", seen[1])
 
+    def test_call_tool_sends_the_authorized_arguments_to_execute(self) -> None:
+        bodies = {}
+
+        def transport(url, body, headers):
+            bodies[url.rsplit("/", 1)[-1]] = json.loads(body)
+            payload = {"decision_id": DECISION, "outcome": "allow"}
+            if url.endswith("/execute"):
+                payload.update({"adapter": "http.request", "result": {}})
+            else:
+                payload["explanation"] = {"reason": "allowed"}
+            return 200, json.dumps(payload).encode("utf-8")
+
+        arguments = {"query": {"q": "shoes"}, "headers": {"Accept": "application/json"}}
+        self._client(transport).call_tool(
+            tool_name="http.request",
+            operation="http.get",
+            resource="https://api.example.com/search",
+            arguments=arguments,
+        )
+        self.assertEqual(bodies["authorize"]["arguments"], arguments)
+        self.assertEqual(bodies["execute"]["arguments"], arguments)
+        self.assertNotIn("approval_id", bodies["execute"])
+
 
 if __name__ == "__main__":
     unittest.main()

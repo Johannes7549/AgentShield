@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -33,6 +34,9 @@ var (
 	ErrApprovalPending = errors.New("approval pending")
 	ErrApprovalExpired = errors.New("approval expired")
 	ErrApprovalBinding = errors.New("approval binding")
+	// ErrNotDispatched wraps an error that happened before the adapter was
+	// called. The store rolls the claim back, so the execution can be retried.
+	ErrNotDispatched = errors.New("tool was not dispatched")
 
 	uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	toolPattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
@@ -106,12 +110,23 @@ type Executable struct {
 	Resource       string
 	IdempotencyKey string
 	ApprovalID     string
+	ArgumentsHash  string
+	// Adapter is the registered adapter name. The store records it with
+	// the result.
+	Adapter string
 }
 
+// Store persists decisions and executions.
+//
+// Finish runs an executable at most once. ready is called inside the claim
+// before anything is committed. A ready error leaves the execution as it
+// was. run is called after the claim commits, so a crash or a failed final
+// write leaves the execution claimed and a retry is refused rather than
+// repeating a side effect.
 type Store interface {
 	Record(ctx context.Context, record Record) (Saved, error)
 	Load(ctx context.Context, organizationID string, agentID string, decisionID string) (Executable, error)
-	Finish(ctx context.Context, call Executable, run func() (map[string]any, error)) (ExecuteResult, error)
+	Finish(ctx context.Context, call Executable, ready func() error, run func() (map[string]any, error)) (ExecuteResult, error)
 }
 
 type Nonces interface {
@@ -128,7 +143,9 @@ type Circuit interface {
 	Success(ctx context.Context, organizationID string, tool string) error
 }
 
-type ToolRunner func(ctx context.Context, operation string, resource string) (map[string]any, error)
+// ToolRunner replaces the registered adapter's Run. Tests and the chaos
+// harness use it to inject slow or failing tools.
+type ToolRunner func(ctx context.Context, call adapter.Call) (map[string]any, error)
 
 type Result struct {
 	DecisionID        string             `json:"decision_id"`
@@ -152,6 +169,7 @@ type Service struct {
 	Nonces         Nonces
 	Limits         Limiter
 	Breaker        Circuit
+	Adapters       *adapter.Registry
 	Run            ToolRunner
 	AdapterTimeout time.Duration
 	Now            func() time.Time
@@ -227,12 +245,30 @@ func (s *Service) Execute(ctx context.Context, body []byte, headers Headers) (Ex
 	default:
 		return ExecuteResult{}, fail(http.StatusInternalServerError, "internal_error", "internal error")
 	}
-	if call.ToolName != adapter.SampleEcho || call.Operation != adapter.SampleEcho {
+	tool, ok := s.registry().Lookup(call.ToolName)
+	if !ok || !tool.Supports(call.Operation) {
 		return ExecuteResult{}, fail(http.StatusNotImplemented, "not_implemented", "no adapter is registered for this tool")
 	}
-	result, err := s.Store.Finish(ctx, call, func() (map[string]any, error) {
-		return s.invoke(ctx, call)
+	invocation := adapter.Call{ToolName: call.ToolName, Operation: call.Operation, Resource: call.Resource}
+	if tool.UsesArguments() {
+		arguments, err := boundArguments(decoded.Arguments, call.ArgumentsHash)
+		if err != nil {
+			return ExecuteResult{}, err
+		}
+		invocation.Arguments = arguments
+	}
+	if err := tool.Validate(invocation); err != nil {
+		return ExecuteResult{}, fail(http.StatusBadRequest, "validation_failed", err.Error())
+	}
+	call.Adapter = tool.Name()
+	result, err := s.Store.Finish(ctx, call, func() error {
+		return s.ready(ctx, call)
+	}, func() (map[string]any, error) {
+		return s.invoke(ctx, tool, call, invocation)
 	})
+	if adapter.IsInvalid(err) {
+		return ExecuteResult{}, fail(http.StatusBadRequest, "validation_failed", err.Error())
+	}
 	if errors.Is(err, ErrApprovalPending) {
 		return ExecuteResult{}, fail(http.StatusConflict, "approval_required", "decision requires approval")
 	}
@@ -369,59 +405,78 @@ func (s *Service) takeLimit(ctx context.Context, agentID string, tool string, bo
 	}
 }
 
-func (s *Service) adapterTimeout() time.Duration {
-	if s.AdapterTimeout > 0 {
-		return s.AdapterTimeout
+func (s *Service) registry() *adapter.Registry {
+	if s.Adapters != nil {
+		return s.Adapters
 	}
-	return limits.AdapterTimeout
+	return adapter.Default()
 }
 
-func (s *Service) invoke(ctx context.Context, call Executable) (map[string]any, error) {
-	if s.Breaker != nil {
-		if err := s.Breaker.Allow(ctx, call.OrganizationID, call.ToolName); err != nil {
-			return nil, err
-		}
+// ready checks the circuit before the execution is claimed. An open or
+// unavailable circuit means nothing was dispatched.
+func (s *Service) ready(ctx context.Context, call Executable) error {
+	if s.Breaker == nil {
+		return nil
 	}
-	runCtx, cancel := context.WithTimeout(ctx, s.adapterTimeout())
+	if err := s.Breaker.Allow(ctx, call.OrganizationID, call.ToolName); err != nil {
+		return fmt.Errorf("%w: %w", ErrNotDispatched, err)
+	}
+	return nil
+}
+
+func (s *Service) invoke(ctx context.Context, tool adapter.Adapter, call Executable, invocation adapter.Call) (map[string]any, error) {
+	timeout := s.AdapterTimeout
+	if timeout <= 0 {
+		timeout = tool.Timeout()
+	}
+	if timeout <= 0 {
+		timeout = limits.AdapterTimeout
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	run := s.Run
 	if run == nil {
-		run = echoAdapter
+		run = tool.Run
 	}
-	payload, err := run(runCtx, call.Operation, call.Resource)
+	payload, err := run(runCtx, invocation)
+	// Circuit bookkeeping happens after dispatch. Its failure must not hide
+	// the outcome of a call that already ran.
 	if err != nil {
-		if s.Breaker != nil && !errors.Is(err, limits.ErrOpen) && !errors.Is(err, limits.ErrUnavailable) {
-			if ferr := s.Breaker.Failure(ctx, call.OrganizationID, call.ToolName); ferr != nil {
-				return nil, ferr
-			}
+		if s.Breaker != nil && !adapter.IsInvalid(err) {
+			_ = s.Breaker.Failure(ctx, call.OrganizationID, call.ToolName)
 		}
 		return nil, err
 	}
 	if s.Breaker != nil {
-		if err := s.Breaker.Success(ctx, call.OrganizationID, call.ToolName); err != nil {
-			return nil, err
-		}
+		_ = s.Breaker.Success(ctx, call.OrganizationID, call.ToolName)
 	}
 	return payload, nil
 }
 
-func echoAdapter(ctx context.Context, operation string, resource string) (map[string]any, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
+// boundArguments returns the execute arguments only when their canonical
+// hash equals the hash stored with the decision. Omitted arguments are the
+// empty object.
+func boundArguments(raw json.RawMessage, storedHash string) (map[string]any, error) {
+	if len(raw) == 0 {
+		raw = json.RawMessage(`{}`)
 	}
-	echo, ok := adapter.Echo(operation, resource)
-	if !ok {
-		return nil, errors.New("sample adapter rejected the operation")
-	}
-	encoded, err := json.Marshal(echo)
+	parsed, err := jsondoc.Parse(raw)
 	if err != nil {
-		return nil, err
+		return nil, fail(http.StatusBadRequest, "validation_failed", "arguments are invalid")
 	}
-	var payload map[string]any
-	if err := json.Unmarshal(encoded, &payload); err != nil {
-		return nil, err
+	arguments, ok := parsed.(map[string]any)
+	if !ok {
+		return nil, fail(http.StatusBadRequest, "validation_failed", "arguments must be an object")
 	}
-	return payload, nil
+	canonical, err := auditchain.Canonical(arguments)
+	if err != nil {
+		return nil, fail(http.StatusBadRequest, "validation_failed", "arguments are invalid")
+	}
+	sum := sha256.Sum256(canonical)
+	if storedHash == "" || hex.EncodeToString(sum[:]) != storedHash {
+		return nil, fail(http.StatusConflict, "conflict", "arguments do not match the decision")
+	}
+	return arguments, nil
 }
 
 func (s *Service) now() time.Time {
@@ -472,9 +527,10 @@ type authorizeRequest struct {
 }
 
 type executeRequest struct {
-	DecisionID     string `json:"decision_id"`
-	IdempotencyKey string `json:"idempotency_key"`
-	ApprovalID     string `json:"approval_id"`
+	DecisionID     string          `json:"decision_id"`
+	IdempotencyKey string          `json:"idempotency_key"`
+	ApprovalID     string          `json:"approval_id"`
+	Arguments      json.RawMessage `json:"arguments"`
 }
 
 func decodeAuthorize(body []byte) (*authorizeRequest, error) {

@@ -80,10 +80,19 @@ class Client:
         decision_id: str,
         idempotency_key: str,
         approval_id: str | None = None,
+        arguments: Mapping[str, Any] | None = None,
     ) -> ExecuteResult:
-        payload: dict[str, str] = {"decision_id": decision_id, "idempotency_key": idempotency_key}
+        """Execute an allowed or approved decision.
+
+        Adapters that use arguments, such as http.request, need the same
+        arguments that were authorized. The gateway compares their hash with
+        the decision and refuses a mismatch.
+        """
+        payload: dict[str, Any] = {"decision_id": decision_id, "idempotency_key": idempotency_key}
         if approval_id is not None:
             payload["approval_id"] = approval_id
+        if arguments is not None:
+            payload["arguments"] = dict(arguments)
         body = encode_json(payload)
         payload = self._post("/api/v1/runtime/execute", body, self._clock())
         if payload.get("outcome") != "allow" or "adapter" not in payload:
@@ -113,7 +122,7 @@ class Client:
             arguments=arguments,
         )
         if decision.outcome == "allow":
-            return self.execute(decision.decision_id, decision.idempotency_key)
+            return self.execute(decision.decision_id, decision.idempotency_key, arguments=arguments)
         if decision.outcome == "deny":
             raise Denied(decision)
         if decision.outcome == "require_approval":
