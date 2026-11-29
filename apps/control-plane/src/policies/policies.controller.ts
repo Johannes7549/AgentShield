@@ -42,6 +42,21 @@ export class PoliciesController {
     return this.policies.list(required(request).organizationId);
   }
 
+  @Get(":policyId")
+  async get(
+    @Req() request: RequestWithPrincipal,
+    @Param("policyId") policyId: string,
+  ): Promise<PolicyRecord & { document: unknown }> {
+    if (!/^[0-9a-f-]{36}$/i.test(policyId)) {
+      throw apiError(400, "validation_failed", "policy id is invalid");
+    }
+    const policy = await this.policies.getWithDocument(required(request).organizationId, policyId);
+    if (!policy) {
+      throw apiError(404, "not_found", "policy not found");
+    }
+    return policy;
+  }
+
   @Put(":policyId")
   @Roles("owner", "admin")
   replace(

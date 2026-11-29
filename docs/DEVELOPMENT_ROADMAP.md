@@ -86,7 +86,6 @@ Done in this revision:
 
 Still out of scope:
 
-- The dashboard does not launch experiments.
 - The harness does not include attack payloads.
 
 ## Phase 6 — Console and operations
@@ -121,3 +120,19 @@ Still out of scope:
 
 - Prefix or wildcard resource rules in policy. Rules stay exact.
 - SQL, file, and shell adapters.
+
+## Phase 10 — Console actions
+
+Done in this revision:
+
+- Approvals, agents, policies, chaos, and audit sections in the dashboard, with confirmation before approve, suspend, and revoke.
+- The approvals list carries the tool, operation, resource, redacted arguments, and policy reason, so an approver can see what they approve.
+- `GET /api/v1/policies/{policyId}` returns the current document. `GET /api/v1/chaos/scenarios` and `GET /api/v1/chaos/experiments` list the catalog and recent runs.
+- The overview streams events and falls back to polling.
+- The console proxy refuses cross-origin writes, only forwards `/api/v1` paths, and passes event streams through. The session cookie is `SameSite=Strict` and expires with the session.
+- Suspend, revoke, approve, and reject return 200 as the contract says. The integration suites pass against PostgreSQL.
+
+Still out of scope:
+
+- Resuming a suspended agent and user administration. See Phase 11.
+- Role-aware hiding of actions. The session does not report the caller's role.

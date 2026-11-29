@@ -12,6 +12,8 @@ export interface ExperimentRecord {
   agent_id: string;
   status: "pending" | "running" | "passed" | "failed" | "error";
   actual_result?: { reason: string };
+  started_at: string | null;
+  finished_at: string | null;
 }
 
 @Injectable()
@@ -83,10 +85,43 @@ export class ChaosService {
     return this.get(organizationId, experimentId);
   }
 
+  async scenarios(): Promise<{ items: ScenarioRecord[] }> {
+    const pool = this.requirePool();
+    await this.ensureCatalog(pool);
+    const result = await pool.query<ScenarioRecord>(
+      `SELECT id, description, expected_behavior, enabled FROM chaos_scenarios ORDER BY id`,
+    );
+    return { items: result.rows };
+  }
+
+  async list(organizationId: string): Promise<{ items: ExperimentRecord[] }> {
+    const pool = this.requirePool();
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await setOrganization(client, organizationId);
+      const result = await client.query<ExperimentRow>(
+        `SELECT id::text, scenario_id, agent_id::text, status, actual_result, started_at, finished_at
+         FROM chaos_executions
+         WHERE organization_id = $1
+         ORDER BY created_at DESC, id DESC
+         LIMIT 50`,
+        [organizationId],
+      );
+      await client.query("COMMIT");
+      return { items: result.rows.map(toRecord) };
+    } catch {
+      await client.query("ROLLBACK");
+      throw apiError(500, "internal_error", "internal error");
+    } finally {
+      client.release();
+    }
+  }
+
   async get(organizationId: string, experimentId: string): Promise<ExperimentRecord> {
     const pool = this.requirePool();
     const result = await pool.query<ExperimentRow>(
-      `SELECT id::text, scenario_id, agent_id::text, status, actual_result
+      `SELECT id::text, scenario_id, agent_id::text, status, actual_result, started_at, finished_at
        FROM chaos_executions
        WHERE id = $1 AND organization_id = $2`,
       [experimentId, organizationId],
@@ -122,6 +157,15 @@ interface ExperimentRow {
   agent_id: string;
   status: ExperimentRecord["status"];
   actual_result: { reason?: string } | null;
+  started_at: Date | null;
+  finished_at: Date | null;
+}
+
+export interface ScenarioRecord {
+  id: string;
+  description: string;
+  expected_behavior: string;
+  enabled: boolean;
 }
 
 function toRecord(row: ExperimentRow): ExperimentRecord {
@@ -130,6 +174,8 @@ function toRecord(row: ExperimentRow): ExperimentRecord {
     scenario_id: row.scenario_id,
     agent_id: row.agent_id,
     status: row.status,
+    started_at: row.started_at ? row.started_at.toISOString() : null,
+    finished_at: row.finished_at ? row.finished_at.toISOString() : null,
   };
   if (row.actual_result && typeof row.actual_result.reason === "string") {
     record.actual_result = { reason: row.actual_result.reason };

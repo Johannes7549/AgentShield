@@ -132,6 +132,18 @@ describe("phase 1 control plane", () => {
     );
     expect(stored.rows[0].document_hash).toBe(documentHash(validatePolicyDocument(document)));
 
+    const read = await request(app.getHttpServer())
+      .get(`/api/v1/policies/${policy.body.id}`)
+      .set("Authorization", `Bearer ${login.body.token}`);
+    expect(read.status).toBe(200);
+    expect(read.body.current_version).toBe(1);
+    expect(read.body.document.permissions).toEqual(document.permissions);
+
+    const absent = await request(app.getHttpServer())
+      .get("/api/v1/policies/00000000-0000-4000-8000-000000000000")
+      .set("Authorization", `Bearer ${login.body.token}`);
+    expect(absent.status).toBe(404);
+
     const duplicate = await request(app.getHttpServer())
       .post("/api/v1/policies")
       .set("Authorization", `Bearer ${login.body.token}`)

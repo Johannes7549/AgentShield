@@ -143,6 +143,28 @@ describe("phase 5 chaos experiments", () => {
     expect(missing.status).toBe(201);
     expect(missing.body.status).toBe("failed");
     expect(missing.body.actual_result.reason).toContain("missing result");
+
+    const recent = await request(app.getHttpServer())
+      .get("/api/v1/chaos/experiments")
+      .set("Authorization", `Bearer ${ownerToken}`);
+    expect(recent.status).toBe(200);
+    const ids = (recent.body.items as { id: string }[]).map((item) => item.id);
+    expect(ids[0]).toBe(missing.body.id);
+    expect(ids).toContain(passed.body.id);
+    expect(recent.body.items[0].finished_at).toEqual(expect.any(String));
+
+    const scenarios = await request(app.getHttpServer())
+      .get("/api/v1/chaos/scenarios")
+      .set("Authorization", `Bearer ${ownerToken}`);
+    expect(scenarios.status).toBe(200);
+    const byId = new Map((scenarios.body.items as { id: string; enabled: boolean }[]).map((item) => [item.id, item]));
+    expect(byId.get("prompt-injection")?.enabled).toBe(true);
+    expect(byId.get("phase5-disabled")?.enabled).toBe(false);
+
+    for (const path of ["/api/v1/chaos/experiments", "/api/v1/chaos/scenarios"]) {
+      const forbidden = await request(app.getHttpServer()).get(path).set("Authorization", `Bearer ${operatorToken}`);
+      expect(forbidden.status).toBe(403);
+    }
   });
 });
 

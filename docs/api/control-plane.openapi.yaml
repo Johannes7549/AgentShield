@@ -246,6 +246,30 @@ paths:
               schema:
                 $ref: "#/components/schemas/Policy"
   /api/v1/policies/{policyId}:
+    get:
+      tags: [Policies]
+      operationId: getPolicy
+      summary: Read one policy and the document of its current version
+      description: Implemented for any member of the organization.
+      security:
+        - humanSession: []
+      parameters:
+        - $ref: "#/components/parameters/PolicyId"
+      responses:
+        "200":
+          description: Policy and current document
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Policy"
+                  - type: object
+                    required: [document]
+                    properties:
+                      document:
+                        $ref: "../schemas/policy.schema.json"
+        "404":
+          $ref: "#/components/responses/Error"
     put:
       tags: [Policies]
       operationId: replacePolicy
@@ -429,7 +453,48 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuditExport"
+  /api/v1/chaos/scenarios:
+    get:
+      tags: [Chaos]
+      operationId: listChaosScenarios
+      summary: List the chaos scenario catalog
+      description: Implemented for owner and admin. Disabled scenarios are listed and cannot be started.
+      security:
+        - humanSession: []
+      responses:
+        "200":
+          description: Catalog
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ChaosScenario"
   /api/v1/chaos/experiments:
+    get:
+      tags: [Chaos]
+      operationId: listChaosExperiments
+      summary: List the 50 most recent experiments
+      description: Implemented for owner and admin. Newest first.
+      security:
+        - humanSession: []
+      responses:
+        "200":
+          description: Recent experiments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ChaosExperiment"
     post:
       tags: [Chaos]
       operationId: createChaosExperiment
@@ -818,7 +883,7 @@ components:
           format: date-time
     Approval:
       type: object
-      required: [id, organization_id, agent_id, status, payload_hash, expires_at]
+      required: [id, organization_id, agent_id, status, payload_hash, expires_at, created_at, request, reason]
       properties:
         id:
           type: string
@@ -837,6 +902,30 @@ components:
         expires_at:
           type: string
           format: date-time
+        created_at:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          nullable: true
+          description: The policy reason that required approval.
+        request:
+          type: object
+          nullable: true
+          description: The request waiting for a decision. Arguments are the stored redacted copy.
+          required: [tool_name, operation, resource, arguments, requested_at]
+          properties:
+            tool_name:
+              type: string
+            operation:
+              type: string
+            resource:
+              type: string
+            arguments:
+              type: object
+            requested_at:
+              type: string
+              format: date-time
     ApprovalPage:
       type: object
       required: [items]
@@ -980,6 +1069,14 @@ components:
         status:
           type: string
           enum: [pending, running, passed, failed, error]
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
         actual_result:
           type: object
           additionalProperties: false
@@ -987,6 +1084,19 @@ components:
           properties:
             reason:
               type: string
+    ChaosScenario:
+      type: object
+      additionalProperties: false
+      required: [id, description, expected_behavior, enabled]
+      properties:
+        id:
+          type: string
+        description:
+          type: string
+        expected_behavior:
+          type: string
+        enabled:
+          type: boolean
     ChaosCreate:
       type: object
       additionalProperties: false

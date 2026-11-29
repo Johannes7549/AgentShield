@@ -75,14 +75,20 @@ describe("phase 6 events audit and head export", () => {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+        await client.query(`ALTER TABLE audit_chain DISABLE TRIGGER audit_chain_append_only`);
+        await client.query(`ALTER TABLE audit_chain_heads DISABLE TRIGGER audit_chain_heads_no_delete`);
+        await client.query(`ALTER TABLE security_events DISABLE TRIGGER security_events_append_only`);
         await client.query(`DELETE FROM audit_head_exports WHERE organization_id = $1`, [organizationId]).catch(() => undefined);
         await client.query(`DELETE FROM audit_chain WHERE organization_id = $1`, [organizationId]);
         await client.query(`DELETE FROM audit_chain_heads WHERE organization_id = $1`, [organizationId]);
         await client.query(`DELETE FROM security_events WHERE organization_id = $1`, [organizationId]);
         await client.query(`DELETE FROM user_sessions WHERE organization_id = $1`, [organizationId]);
         await client.query(`DELETE FROM memberships WHERE organization_id = $1`, [organizationId]);
-        await client.query(`DELETE FROM users WHERE email LIKE 'p6-%@example.com'`);
+        await client.query(`DELETE FROM users u WHERE u.email LIKE 'p6-%@example.com' AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.user_id = u.id)`);
         await client.query(`DELETE FROM organizations WHERE id = $1`, [organizationId]);
+        await client.query(`ALTER TABLE audit_chain ENABLE TRIGGER audit_chain_append_only`);
+        await client.query(`ALTER TABLE audit_chain_heads ENABLE TRIGGER audit_chain_heads_no_delete`);
+        await client.query(`ALTER TABLE security_events ENABLE TRIGGER security_events_append_only`);
         await client.query("COMMIT");
       } catch (error) {
         await client.query("ROLLBACK");
