@@ -57,6 +57,13 @@ export class AgentsController {
     return this.agents.suspend(principal(request).organizationId, agentParam(agentId));
   }
 
+  @Post(":agentId/resume")
+  @HttpCode(200)
+  @Roles("owner", "admin")
+  async resume(@Req() request: RequestWithPrincipal, @Param("agentId") agentId: string): Promise<AgentRecord> {
+    return this.agents.resume(principal(request).organizationId, agentParam(agentId));
+  }
+
   @Post(":agentId/revoke")
   @HttpCode(200)
   @Roles("owner", "admin")

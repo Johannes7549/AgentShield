@@ -18,6 +18,8 @@ import { APP_CONFIG, loadConfig } from "./config/configuration";
 import { DATABASE_POOL, DatabaseLifecycle, createPool } from "./db/database";
 import { OrganizationInterceptor } from "./db/organization.interceptor";
 import { HealthController } from "./health/health.controller";
+import { MembersController } from "./members/members.controller";
+import { MembersService } from "./members/members.service";
 import { ApiExceptionFilter } from "./http/errors";
 import { PoliciesController } from "./policies/policies.controller";
 import { PoliciesService } from "./policies/policies.service";
@@ -36,6 +38,7 @@ import { TracingInterceptor } from "./telemetry/tracing.interceptor";
     EventsController,
     AuditController,
     ChaosController,
+    MembersController,
   ],
   providers: [
     {
@@ -58,6 +61,7 @@ import { TracingInterceptor } from "./telemetry/tracing.interceptor";
     EventsService,
     AuditService,
     ChaosService,
+    MembersService,
     GoChaosRunner,
     { provide: CHAOS_RUNNER, useExisting: GoChaosRunner },
     { provide: APP_FILTER, useClass: ApiExceptionFilter },

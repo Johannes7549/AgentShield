@@ -8,10 +8,12 @@ These OpenAPI documents are the target contract. Implementation status is separa
 | `GET /health/ready` | control plane, gateway | Implemented. 200 when dependencies answer, otherwise 503 |
 | `GET /health/ready` | intelligence | Implemented, returns 503 |
 | `GET /api/health` | dashboard | Implemented, shell status |
-| `POST /api/v1/sessions` | control plane | Implemented for a bootstrapped user |
+| `POST /api/v1/sessions` | control plane | Implemented for a bootstrapped or added user |
+| `GET/DELETE /api/v1/sessions/current`, `POST /api/v1/sessions/current/password` | control plane | Implemented. GET reports the caller's role. DELETE ends the session. A password change ends the user's other sessions |
+| `GET/POST /api/v1/members`, `PATCH /api/v1/members/{userId}` | control plane | Implemented for owner and admin. New members get a one-time temporary password |
 | `GET/POST /api/v1/agents`, `GET /api/v1/agents/{agentId}` | control plane | Implemented |
 | `GET/POST /api/v1/policies`, `GET/PUT /api/v1/policies/{policyId}` | control plane | Implemented. GET by id returns the current document |
-| Agent revoke, suspend, and rotate | control plane | Implemented |
+| Agent revoke, suspend, resume, and rotate | control plane | Implemented. Resume refuses a revoked agent |
 | `GET /api/v1/approvals`, approve, and reject | control plane | Implemented. The list carries the tool, operation, resource, redacted arguments, and policy reason. `POST /api/v1/approvals` stays closed because the gateway inserts the row |
 | `GET /api/v1/incidents` | control plane | Implemented for owner, admin, and auditor |
 | `GET /api/v1/events` | control plane | Implemented for owner, admin, auditor, and operator |

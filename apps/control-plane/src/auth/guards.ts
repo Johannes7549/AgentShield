@@ -14,6 +14,8 @@ export interface Principal {
   userId: string;
   organizationId: string;
   role: Role;
+  /** SHA-256 of the bearer token that authenticated this request. */
+  sessionTokenHash?: Buffer;
 }
 
 export interface RequestWithPrincipal extends Request {
@@ -71,6 +73,7 @@ export class HumanSessionGuard implements CanActivate {
       userId: rows[0].user_id,
       organizationId: rows[0].organization_id,
       role: rows[0].role,
+      sessionTokenHash: tokenHash,
     };
     return true;
   }
