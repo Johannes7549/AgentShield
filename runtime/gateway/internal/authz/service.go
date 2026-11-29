@@ -19,6 +19,7 @@ import (
 	"unicode"
 
 	"github.com/agentshield/agentshield/runtime/gateway/internal/adapter"
+	"github.com/agentshield/agentshield/runtime/gateway/internal/analysis"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/auditchain"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/jsondoc"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/limits"
@@ -126,7 +127,15 @@ type Executable struct {
 type Store interface {
 	Record(ctx context.Context, record Record) (Saved, error)
 	Load(ctx context.Context, organizationID string, agentID string, decisionID string) (Executable, error)
-	Finish(ctx context.Context, call Executable, ready func() error, run func() (map[string]any, error)) (ExecuteResult, error)
+	Finish(ctx context.Context, call Executable, ready func() error, run func() (Outcome, error)) (ExecuteResult, error)
+}
+
+// Outcome is what a successful run produced: the adapter's payload and, when
+// an analyzer is configured, its report on the content. The report is advice
+// and never changes the decision.
+type Outcome struct {
+	Payload  map[string]any
+	Analysis *analysis.Report
 }
 
 type Nonces interface {
@@ -156,20 +165,23 @@ type Result struct {
 }
 
 type ExecuteResult struct {
-	DecisionID string         `json:"decision_id"`
-	Outcome    string         `json:"outcome"`
-	Adapter    string         `json:"adapter"`
-	Result     map[string]any `json:"result,omitempty"`
+	DecisionID string           `json:"decision_id"`
+	Outcome    string           `json:"outcome"`
+	Adapter    string           `json:"adapter"`
+	Result     map[string]any   `json:"result,omitempty"`
+	Analysis   *analysis.Report `json:"analysis,omitempty"`
 }
 
 type Service struct {
-	Directory      Directory
-	Policies       PolicyLoader
-	Store          Store
-	Nonces         Nonces
-	Limits         Limiter
-	Breaker        Circuit
-	Adapters       *adapter.Registry
+	Directory Directory
+	Policies  PolicyLoader
+	Store     Store
+	Nonces    Nonces
+	Limits    Limiter
+	Breaker   Circuit
+	Adapters  *adapter.Registry
+	// Analyzer checks arguments and results after a run. Nil skips analysis.
+	Analyzer       analysis.Analyzer
 	Run            ToolRunner
 	AdapterTimeout time.Duration
 	Now            func() time.Time
@@ -263,8 +275,16 @@ func (s *Service) Execute(ctx context.Context, body []byte, headers Headers) (Ex
 	call.Adapter = tool.Name()
 	result, err := s.Store.Finish(ctx, call, func() error {
 		return s.ready(ctx, call)
-	}, func() (map[string]any, error) {
-		return s.invoke(ctx, tool, call, invocation)
+	}, func() (Outcome, error) {
+		payload, err := s.invoke(ctx, tool, call, invocation)
+		if err != nil {
+			return Outcome{}, err
+		}
+		outcome := Outcome{Payload: payload}
+		if s.Analyzer != nil {
+			outcome.Analysis = s.Analyzer.Analyze(ctx, analysis.Collect(invocation.Arguments, payload))
+		}
+		return outcome, nil
 	})
 	if adapter.IsInvalid(err) {
 		return ExecuteResult{}, fail(http.StatusBadRequest, "validation_failed", err.Error())

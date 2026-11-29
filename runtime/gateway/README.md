@@ -41,4 +41,8 @@ The tools file lists the reachable hosts. Each host can inject headers from envi
 
 The adapter refuses plain HTTP and addresses on loopback, private, link-local, and other internal ranges, which it checks after DNS resolution. It does not follow redirects, caps the response size, and has a 5-second deadline by default. `allow_insecure_http` and `allow_private_networks` exist for local development and are refused when `AGENTSHIELD_ENV=production`.
 
+## Content analysis
+
+With `INTELLIGENCE_URL` set, the gateway sends the strings in a successful run's arguments and result to the intelligence engine. The execute response then carries `analysis` with `status` `clean`, `flagged`, or `unavailable`. A flagged report opens one alert per rule and appends `content.flagged` in the same transaction as the result. The decision never changes, and a slow or stopped analyzer returns `unavailable` within `INTELLIGENCE_TIMEOUT` (default 500ms, at most 5s) instead of blocking. Production requires `INTELLIGENCE_TOKEN`, and https unless the analyzer is on loopback.
+
 Execute must carry the same `arguments` that were authorized. The gateway compares their canonical hash with the decision and returns 409 on a mismatch. The Python and TypeScript `call_tool` do this for you.

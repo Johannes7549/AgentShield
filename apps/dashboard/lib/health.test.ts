@@ -17,13 +17,13 @@ describe("dashboard", () => {
     assert.doesNotMatch(gateway.readiness, /\bis ready\b/i);
     const intelligence = services.find((service) => service.name === "Intelligence");
     assert.ok(intelligence);
-    assert.match(intelligence.readiness, /not ready/i);
+    assert.doesNotMatch(intelligence.readiness, /\bis ready\b/i);
   });
 
   it("lists the console sections with unique ids", () => {
     assert.deepEqual(
       sections.map((section) => section.name),
-      ["Overview", "Approvals", "Agents", "Policies", "Chaos", "Audit", "Members", "Account"],
+      ["Overview", "Approvals", "Alerts", "Agents", "Policies", "Chaos", "Audit", "Members", "Account"],
     );
     assert.equal(new Set(sections.map((section) => section.id)).size, sections.length);
   });

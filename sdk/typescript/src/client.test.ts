@@ -165,3 +165,26 @@ test("callTool sends the authorized arguments to execute", async () => {
   assert.deepEqual(bodies.execute?.arguments, args);
   assert.equal("approval_id" in (bodies.execute ?? {}), false);
 });
+
+test("execute carries the gateway analysis and a warning for the model", async () => {
+  const analysis = {
+    status: "flagged",
+    verdict: "high",
+    findings: [{ rule_id: "PI002", severity: "high", source: "result", path: "$.json", summary: "fake system" }],
+  };
+  const transport: Transport = async () => ({
+    status: 200,
+    body: Buffer.from(JSON.stringify({ decision_id: DECISION, outcome: "allow", adapter: "http.request", result: {}, analysis })),
+  });
+  const executed = await client(transport).execute(DECISION, "idem-fixed-key-123");
+  assert.equal(executed.analysis?.status, "flagged");
+  assert.match(executed.warning ?? "", /PI002/);
+  const clean: Transport = async () => ({
+    status: 200,
+    body: Buffer.from(
+      JSON.stringify({ decision_id: DECISION, outcome: "allow", adapter: "sample.echo", result: {}, analysis: { status: "clean" } }),
+    ),
+  });
+  const quiet = await client(clean).execute(DECISION, "idem-fixed-key-123");
+  assert.equal(quiet.warning, undefined);
+});

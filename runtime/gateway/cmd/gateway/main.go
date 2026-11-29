@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/agentshield/agentshield/runtime/gateway/internal/adapter"
+	"github.com/agentshield/agentshield/runtime/gateway/internal/analysis"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/authz"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/config"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/httpserver"
@@ -33,6 +34,17 @@ func main() {
 		os.Exit(1)
 	}
 	slog.Info("tools", "adapters", registry.Names())
+
+	var analyzer analysis.Analyzer
+	if cfg.IntelligenceURL != "" {
+		client, err := analysis.NewClient(cfg.IntelligenceURL, cfg.IntelligenceToken, cfg.IntelligenceTimeout, cfg.Environment == "production")
+		if err != nil {
+			slog.Error("intelligence", "error", err.Error())
+			os.Exit(1)
+		}
+		analyzer = client
+		slog.Info("intelligence", "analysis", "enabled")
+	}
 
 	var authorizer httpserver.Authorizer
 	var ready func(context.Context) error
@@ -60,6 +72,7 @@ func main() {
 			Limits:    limits.NewLimiter(client),
 			Breaker:   limits.NewBreaker(client),
 			Adapters:  registry,
+			Analyzer:  analyzer,
 		}
 		ready = func(ctx context.Context) error {
 			if err := pool.Ping(ctx); err != nil {

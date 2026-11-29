@@ -1,5 +1,5 @@
 """Intelligence service package.
 
-Importing this package does not enable prompt analysis. The HTTP server exposes
-liveness and readiness only.
+Checks tool content for prompt injection and secret leaks. Findings are advice
+and never an authorization decision.
 """

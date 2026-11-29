@@ -36,7 +36,7 @@ flowchart LR
   nats -.->|future subscribers| intel
 ```
 
-The dotted intelligence path is not wired. NATS is running for local development so the later event path has a broker. Nothing publishes to it yet.
+The gateway calls the intelligence service directly after a tool run and records any alert itself. The dotted NATS path to the intelligence service is not wired. NATS is running for local development so the later event path has a broker. Nothing publishes to it yet.
 
 ## Services
 
@@ -46,7 +46,7 @@ The dotted intelligence path is not wired. NATS is running for local development
 | Runtime gateway (`runtime/gateway`) | Go | Request authentication, policy evaluation, rate and budget enforcement, decision records, audit append | User accounts |
 | Policy library (`runtime/policy-engine`) | Go | Deterministic evaluation, in-process | Network hops, storage |
 | Identity library (`runtime/identity`) | Go | Signature input and Ed25519 verify | Nonce storage, key custody |
-| Intelligence (`apps/intelligence-engine`) | Python | Later: injection and anomaly classification | Authorization decisions |
+| Intelligence (`apps/intelligence-engine`) | Python | Deterministic checks for prompt injection in tool results and secrets in tool arguments | Authorization decisions, storage |
 | Dashboard (`apps/dashboard`) | Next.js | Operator console | Enforcement |
 
 The policy library is a package, not a service. Evaluation stays in the gateway process so a network failure cannot be confused with an allow.

@@ -38,6 +38,11 @@ type Config struct {
 	// ToolsConfigPath names the JSON file that enables adapters beyond
 	// sample.echo. Empty means sample.echo only.
 	ToolsConfigPath string
+	// IntelligenceURL is the intelligence engine's origin. Empty skips
+	// content analysis.
+	IntelligenceURL     string
+	IntelligenceToken   string
+	IntelligenceTimeout time.Duration
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -99,14 +104,27 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, errors.New("REDIS_URL must be a redis URL")
 	}
 
+	intelligenceURL := getenv("INTELLIGENCE_URL")
+	intelligenceTimeout := time.Duration(0)
+	if raw := getenv("INTELLIGENCE_TIMEOUT"); raw != "" {
+		parsed, err := time.ParseDuration(raw)
+		if err != nil || parsed <= 0 {
+			return Config{}, errors.New("INTELLIGENCE_TIMEOUT is invalid")
+		}
+		intelligenceTimeout = parsed
+	}
+
 	return Config{
-		Addr:            addr,
-		Environment:     environment,
-		ShutdownTimeout: shutdown,
-		MaxBodyBytes:    maxBody,
-		DatabaseURL:     databaseURL,
-		RedisURL:        redisURL,
-		ToolsConfigPath: getenv("GATEWAY_TOOLS_CONFIG"),
+		Addr:                addr,
+		Environment:         environment,
+		ShutdownTimeout:     shutdown,
+		MaxBodyBytes:        maxBody,
+		DatabaseURL:         databaseURL,
+		RedisURL:            redisURL,
+		ToolsConfigPath:     getenv("GATEWAY_TOOLS_CONFIG"),
+		IntelligenceURL:     intelligenceURL,
+		IntelligenceToken:   getenv("INTELLIGENCE_TOKEN"),
+		IntelligenceTimeout: intelligenceTimeout,
 	}, nil
 }
 

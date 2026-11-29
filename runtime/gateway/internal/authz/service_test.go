@@ -59,7 +59,7 @@ func (m *memStore) Load(context.Context, string, string, string) (Executable, er
 	return Executable{}, ErrNotFound
 }
 
-func (m *memStore) Finish(context.Context, Executable, func() error, func() (map[string]any, error)) (ExecuteResult, error) {
+func (m *memStore) Finish(context.Context, Executable, func() error, func() (Outcome, error)) (ExecuteResult, error) {
 	return ExecuteResult{}, errors.New("execute was not expected")
 }
 
@@ -374,14 +374,15 @@ func (openCircuit) Allow(context.Context, string, string) error   { return limit
 func (openCircuit) Failure(context.Context, string, string) error { return nil }
 func (openCircuit) Success(context.Context, string, string) error { return nil }
 
-func (s *executeStore) Finish(_ context.Context, call Executable, ready func() error, run func() (map[string]any, error)) (ExecuteResult, error) {
+func (s *executeStore) Finish(_ context.Context, call Executable, ready func() error, run func() (Outcome, error)) (ExecuteResult, error) {
 	s.finished++
 	s.approvalID = call.ApprovalID
 	if err := ready(); err != nil {
 		return ExecuteResult{}, err
 	}
-	if _, err := run(); err != nil {
+	outcome, err := run()
+	if err != nil {
 		return ExecuteResult{}, err
 	}
-	return ExecuteResult{DecisionID: call.DecisionID, Outcome: "allow", Adapter: call.Adapter}, nil
+	return ExecuteResult{DecisionID: call.DecisionID, Outcome: "allow", Adapter: call.Adapter, Result: outcome.Payload, Analysis: outcome.Analysis}, nil
 }
