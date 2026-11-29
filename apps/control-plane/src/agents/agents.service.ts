@@ -42,6 +42,13 @@ export class AgentsService {
          VALUES ($1, $2, $3, $4)`,
         [agent.rows[0].id, organizationId, input.publicKey, fingerprint],
       );
+      await appendAudit(client, {
+        organizationId,
+        agentId: agent.rows[0].id,
+        executionId: null,
+        eventType: "agent.registered",
+        payload: { name: input.name, framework: input.framework, fingerprint },
+      });
       await client.query("COMMIT");
       const created = await this.get(organizationId, agent.rows[0].id);
       if (!created) {

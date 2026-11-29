@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Post, Req, UseGuards } from "@nestjs/common";
 import { z } from "zod";
-import { HumanSessionGuard, type RequestWithPrincipal } from "../auth/guards";
+import { AllowPendingPasswordChange, HumanSessionGuard, type RequestWithPrincipal } from "../auth/guards";
 import { apiError } from "../http/errors";
 import { SessionsService, type CurrentSession } from "./sessions.service";
 
@@ -29,6 +29,7 @@ export class SessionsController {
     token_type: "bearer";
     expires_at: string;
     organization_id: string;
+    password_change_required: boolean;
   }> {
     const parsed = bodySchema.safeParse(body);
     if (!parsed.success) {
@@ -39,6 +40,7 @@ export class SessionsController {
 
   @Get("current")
   @UseGuards(HumanSessionGuard)
+  @AllowPendingPasswordChange()
   current(@Req() request: RequestWithPrincipal): Promise<CurrentSession> {
     return this.sessions.current(principal(request));
   }
@@ -46,6 +48,7 @@ export class SessionsController {
   @Delete("current")
   @HttpCode(204)
   @UseGuards(HumanSessionGuard)
+  @AllowPendingPasswordChange()
   async revoke(@Req() request: RequestWithPrincipal): Promise<void> {
     await this.sessions.revokeCurrent(principal(request));
   }
@@ -53,6 +56,7 @@ export class SessionsController {
   @Post("current/password")
   @HttpCode(204)
   @UseGuards(HumanSessionGuard)
+  @AllowPendingPasswordChange()
   async changePassword(@Req() request: RequestWithPrincipal, @Body() body: unknown): Promise<void> {
     const parsed = passwordSchema.safeParse(body);
     if (!parsed.success) {

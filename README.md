@@ -37,7 +37,9 @@ docker compose up -d
 docker compose ps
 ```
 
-Published ports bind to `127.0.0.1`. The database user, Redis, NATS, and MinIO use the development defaults in `.env.example`. Those values are not for any other environment. Postgres applies every file in `infrastructure/docker/postgres/migrations/` in lexical order when the data volume is created. An existing volume does not pick up a new file. Apply `0002_user_sessions.sql`, `0003_chaos_scenarios.sql`, and `0004_app_role_rls.sql` with `psql` if `schema_migrations` does not list them. The control plane also inserts any missing catalog scenario when an experiment starts. Reset the volume with `docker compose down -v` only when you can lose the local data.
+Published ports bind to `127.0.0.1`. The database user, Redis, NATS, and MinIO use the development defaults in `.env.example`. Those values are not for any other environment. Postgres applies every file in `infrastructure/docker/postgres/migrations/` in lexical order when the data volume is created. An existing volume does not pick up a new file. Apply `0002_user_sessions.sql` through `0005_invitations.sql` with `psql` if `schema_migrations` does not list them. Each file is safe to run twice. The control plane also inserts any missing catalog scenario when an experiment starts. Reset the volume with `docker compose down -v` only when you can lose the local data.
+
+Mailpit catches local mail. With `SMTP_URL=smtp://127.0.0.1:1025` on the control plane, member invitations are emailed and appear at `http://127.0.0.1:8025`. Nothing is delivered outside your machine. Without `SMTP_URL`, a new member gets a one-time temporary password and must replace it at first sign-in.
 
 MinIO's evidence bucket is `agentshield-evidence`. The server image is `cgr.dev/chainguard/minio` because the upstream `minio/minio` image is no longer published for anonymous pulls. After Compose starts that image, the console is at `http://127.0.0.1:9001`.
 

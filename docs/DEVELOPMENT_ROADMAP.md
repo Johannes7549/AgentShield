@@ -148,7 +148,21 @@ Done in this revision:
 
 Still out of scope:
 
-- Invitations by email. There is no mail service, so the temporary password is handed over by the person who adds the member.
-- Forcing a password change at first sign-in. That needs a column, so it waits for a migration.
-- An audit event for agent registration. Registration writes none today.
+- Invitations by email, a forced password change at first sign-in, and an audit event for agent registration. Done in Phase 11b.
 - More than one organization per user.
+
+## Phase 11b — Invitations and first sign-in
+
+Done in this revision:
+
+- Migration `0005_invitations.sql`: `users.must_change_password`, `member_invitations` with RLS, and functions to resolve a session with that flag and to find an open invitation before sign-in.
+- With `SMTP_URL`, adding a member emails a single-use link that expires in 72 hours. The token is in the URL fragment and only its SHA-256 is stored. A mail failure adds nobody. Owners and admins can resend, which closes the previous link.
+- Without `SMTP_URL`, the temporary password still works, and its session is limited to reading the session, signing out, and changing the password.
+- Production requires `smtps://` or `require_tls=true`, and an https `DASHBOARD_URL` when mail is configured.
+- Mailpit in Compose catches local mail.
+- Registering an agent appends `agent.registered`.
+
+Still out of scope:
+
+- More than one organization per user.
+- Password reset by email for someone who forgot their password.

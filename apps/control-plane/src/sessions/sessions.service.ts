@@ -15,6 +15,7 @@ export interface CurrentSession {
   organization_id: string;
   role: Role;
   expires_at: string;
+  must_change_password: boolean;
 }
 
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
@@ -30,6 +31,7 @@ export class SessionsService {
     token_type: "bearer";
     expires_at: string;
     organization_id: string;
+    password_change_required: boolean;
   }> {
     if (!this.pool) {
       throw apiError(500, "internal_error", "database is not configured");
@@ -57,7 +59,21 @@ export class SessionsService {
       token_type: "bearer",
       expires_at: expires.toISOString(),
       organization_id: user.organization_id ?? "",
+      password_change_required: await this.mustChange(user.id),
     };
+  }
+
+  private async mustChange(userId: string): Promise<boolean> {
+    try {
+      const result = await this.pool!.query<{ must_change_password: boolean }>(
+        `SELECT must_change_password FROM users WHERE id = $1`,
+        [userId],
+      );
+      return result.rows[0]?.must_change_password === true;
+    } catch {
+      // A database without 0005 has no such column.
+      return false;
+    }
   }
 
   /** Who the current session belongs to, including the caller's role. */
@@ -80,6 +96,7 @@ export class SessionsService {
         organization_id: principal.organizationId,
         role: principal.role,
         expires_at: row.expires_at.toISOString(),
+        must_change_password: principal.mustChangePassword === true,
       };
     });
   }
@@ -111,7 +128,7 @@ export class SessionsService {
     }
     const passwordHash = await hashPassword(newPassword);
     await this.inOrganization(principal.organizationId, async (client) => {
-      await client.query(`UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1`, [
+      await client.query(`UPDATE users SET password_hash = $2, must_change_password = false, updated_at = now() WHERE id = $1`, [
         principal.userId,
         passwordHash,
       ]);

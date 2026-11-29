@@ -14,7 +14,9 @@ import { EventsService } from "./events/events.service";
 import { ChaosController } from "./chaos/chaos.controller";
 import { ChaosService } from "./chaos/chaos.service";
 import { CHAOS_RUNNER, GoChaosRunner } from "./chaos/runner";
-import { APP_CONFIG, loadConfig } from "./config/configuration";
+import { APP_CONFIG, loadConfig, type AppConfig } from "./config/configuration";
+import { MAILER, SmtpMailer } from "./mail/mailer";
+import { InvitationsController } from "./invitations/invitations.controller";
 import { DATABASE_POOL, DatabaseLifecycle, createPool } from "./db/database";
 import { OrganizationInterceptor } from "./db/organization.interceptor";
 import { HealthController } from "./health/health.controller";
@@ -39,11 +41,17 @@ import { TracingInterceptor } from "./telemetry/tracing.interceptor";
     AuditController,
     ChaosController,
     MembersController,
+    InvitationsController,
   ],
   providers: [
     {
       provide: APP_CONFIG,
       useFactory: () => loadConfig(process.env),
+    },
+    {
+      provide: MAILER,
+      inject: [APP_CONFIG],
+      useFactory: (config: AppConfig) => (config.smtp ? new SmtpMailer(config.smtp) : null),
     },
     {
       provide: DATABASE_POOL,

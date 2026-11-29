@@ -111,6 +111,8 @@ const badgeTones: Record<string, string> = {
   failed: "border-rose-400/50 text-rose-300",
   error: "border-rose-400/50 text-rose-300",
   expired: "border-line text-muted",
+  invited: "border-sky-400/50 text-sky-300",
+  temporary_password: "border-amber-400/50 text-amber-300",
 };
 
 export function Badge({ value }: { value: string }) {

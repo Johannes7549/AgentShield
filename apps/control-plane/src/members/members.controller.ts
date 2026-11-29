@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, Patch, Post, Req, UseGuards } f
 import { z } from "zod";
 import { HumanSessionGuard, Roles, RolesGuard, type RequestWithPrincipal } from "../auth/guards";
 import { apiError } from "../http/errors";
-import { MembersService, type MemberRecord } from "./members.service";
+import { MembersService, type Delivery, type MemberRecord } from "./members.service";
 import { ROLES } from "./rules";
 
 const role = z.enum(ROLES as unknown as [string, ...string[]]);
@@ -37,7 +37,7 @@ export class MembersController {
   @Post()
   @HttpCode(201)
   @Roles("owner", "admin")
-  add(@Req() request: RequestWithPrincipal, @Body() body: unknown): Promise<MemberRecord & { temporary_password: string }> {
+  add(@Req() request: RequestWithPrincipal, @Body() body: unknown): Promise<MemberRecord & Delivery> {
     const parsed = addSchema.safeParse(body);
     if (!parsed.success) {
       throw apiError(400, "validation_failed", "request validation failed");
@@ -47,6 +47,16 @@ export class MembersController {
       displayName: parsed.data.display_name,
       role: parsed.data.role as MemberRecord["role"],
     });
+  }
+
+  @Post(":userId/invitation")
+  @HttpCode(201)
+  @Roles("owner", "admin")
+  resend(@Req() request: RequestWithPrincipal, @Param("userId") userId: string): Promise<MemberRecord> {
+    if (!/^[0-9a-f-]{36}$/i.test(userId)) {
+      throw apiError(400, "validation_failed", "user id is invalid");
+    }
+    return this.members.resendInvitation(principal(request), userId);
   }
 
   @Patch(":userId")

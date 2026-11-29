@@ -10,7 +10,8 @@ These OpenAPI documents are the target contract. Implementation status is separa
 | `GET /api/health` | dashboard | Implemented, shell status |
 | `POST /api/v1/sessions` | control plane | Implemented for a bootstrapped or added user |
 | `GET/DELETE /api/v1/sessions/current`, `POST /api/v1/sessions/current/password` | control plane | Implemented. GET reports the caller's role. DELETE ends the session. A password change ends the user's other sessions |
-| `GET/POST /api/v1/members`, `PATCH /api/v1/members/{userId}` | control plane | Implemented for owner and admin. New members get a one-time temporary password |
+| `GET/POST /api/v1/members`, `PATCH /api/v1/members/{userId}`, `POST /api/v1/members/{userId}/invitation` | control plane | Implemented for owner and admin. With `SMTP_URL`, new members are invited by email. Otherwise they get a one-time temporary password they must replace |
+| `POST /api/v1/invitations/lookup`, `POST /api/v1/invitations/accept` | control plane | Implemented. Public. Every invalid, used, or expired token returns the same 404 |
 | `GET/POST /api/v1/agents`, `GET /api/v1/agents/{agentId}` | control plane | Implemented |
 | `GET/POST /api/v1/policies`, `GET/PUT /api/v1/policies/{policyId}` | control plane | Implemented. GET by id returns the current document |
 | Agent revoke, suspend, resume, and rotate | control plane | Implemented. Resume refuses a revoked agent |

@@ -7,6 +7,7 @@ import { hashPassword } from "./auth/passwords";
 import { AppModule } from "./app.module";
 import { applicationOptions, configureApp } from "./http/configure-app";
 import { documentHash, validatePolicyDocument } from "./policies/document";
+import { removeTestOrganization } from "./testing/cleanup";
 
 const databaseUrl =
   process.env.AGENTSHIELD_TEST_DATABASE_URL ??
@@ -58,33 +59,9 @@ describe("phase 1 control plane", () => {
   afterAll(async () => {
     await app?.close();
     if (pool && organizationId) {
-      const client = await pool.connect();
       try {
-        await client.query("BEGIN");
-        await client.query(`DELETE FROM user_sessions WHERE organization_id = $1`, [organizationId]);
-        await client.query(`DELETE FROM agent_permissions WHERE organization_id = $1`, [organizationId]);
-        await client.query(`UPDATE security_policies SET current_version_id = NULL WHERE organization_id = $1`, [
-          organizationId,
-        ]);
-        await client.query(`ALTER TABLE policy_versions DISABLE TRIGGER policy_versions_append_only`);
-        await client.query(`DELETE FROM policy_versions WHERE organization_id = $1`, [organizationId]);
-        await client.query(`ALTER TABLE policy_versions ENABLE TRIGGER policy_versions_append_only`);
-        await client.query(`DELETE FROM security_policies WHERE organization_id = $1`, [organizationId]);
-        await client.query(`DELETE FROM agent_credentials WHERE organization_id = $1`, [organizationId]);
-        await client.query(`DELETE FROM agents WHERE organization_id = $1`, [organizationId]);
-        await client.query(
-          `DELETE FROM memberships WHERE organization_id = $1`,
-          [organizationId],
-        );
-        await client.query(`DELETE FROM users WHERE email LIKE $1`, [`p1-%@example.com`]);
-        await client.query(`DELETE FROM organizations WHERE id = $1`, [organizationId]);
-        await client.query("COMMIT");
-      } catch (error) {
-        await client.query("ROLLBACK");
-        await client.query(`ALTER TABLE policy_versions ENABLE TRIGGER policy_versions_append_only`);
-        throw error;
+        await removeTestOrganization(pool, organizationId, "p1-");
       } finally {
-        client.release();
         await pool.end();
       }
     }

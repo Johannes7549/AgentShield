@@ -92,6 +92,7 @@ export interface CurrentSession {
   organization_id: string;
   role: Role;
   expires_at: string;
+  must_change_password: boolean;
 }
 
 export interface Member {
@@ -101,6 +102,11 @@ export interface Member {
   role: Role;
   status: "active" | "disabled";
   joined_at: string;
+  invitation_pending: boolean;
+  must_change_password: boolean;
 }
+
+export type NewMember = Member &
+  ({ delivery: "email" } | { delivery: "temporary_password"; temporary_password: string });
 
 export const FRAMEWORKS = ["python", "typescript", "langgraph", "mcp", "langchain", "crewai", "openai_agents", "custom"] as const;
