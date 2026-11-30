@@ -16,3 +16,8 @@ $env:PYTHONPATH = "sdk/python"
 ```
 
 The gateway still executes only `sample.echo`. Any other tool comes back as HTTP 501 from the gateway.
+
+## Framework tools
+
+`agentshield_sdk.tools` holds what the LangChain and CrewAI integrations share. A `ToolSpec` names the tool the model sees and the gateway tool, operation, and resource it maps to. `invoke(client, spec, arguments)` authorizes and executes through the gateway and returns a JSON string for the model, for every outcome. Set `approval_timeout` to wait for a person to approve a held call.
+

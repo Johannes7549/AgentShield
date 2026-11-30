@@ -29,6 +29,22 @@ jobs:
         env:
           PYTHONPATH: apps/intelligence-engine
 
+  # Framework integrations need the frameworks. They stay out of the main
+  # Python job, where these tests skip, so that job stays fast.
+  integrations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "cryptography>=43,<47" "langchain-core>=0.3,<2" "crewai>=0.100"
+      - run: python -m unittest tests.test_sdk_tools tests.test_langchain_gateway tests.test_crewai_gateway -v
+      - name: Fail if a framework test skipped
+        run: |
+          python -m unittest tests.test_langchain_gateway tests.test_crewai_gateway 2>&1 | tee result.txt
+          ! grep -q "skipped" result.txt
+
   node:
     runs-on: ubuntu-latest
     steps:

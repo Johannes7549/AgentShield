@@ -44,7 +44,7 @@ Done in this revision:
 - Python and TypeScript clients that sign the raw body bytes they send. Both match the Go signature vector in `runtime/identity`.
 - `call_tool` executes only after the gateway returns allow. Deny and require_approval stop before execute.
 - A LangGraph node and an MCP server that forward tool calls through that client. Neither accepts a local function.
-- LangChain and CrewAI stay unsupported. No wrapper is installed for them.
+- LangChain and CrewAI stay unsupported. No wrapper is installed for them. Done in Phase 12.
 
 Still out of scope:
 
@@ -199,3 +199,17 @@ Still out of scope:
 - An intelligence consumer on the stream. Analysis stays a direct call from the gateway.
 - Object Lock or versioning on the evidence bucket.
 - Publishing events written before migration 0006.
+
+## Phase 12 — LangChain and CrewAI
+
+Done in this revision:
+
+- `agentshield_sdk.tools`: `ToolSpec` and `invoke()`, a framework-neutral path that authorizes and executes through the gateway and turns allow, deny, approval, and errors into JSON the model can read. A fixed resource cannot be changed by the model.
+- Optional waiting for approval: a held call polls until a person approves, rejects, or the request expires, up to `approval_timeout`.
+- `GatewayTool` for LangChain and LangGraph, sync and async. `GatewayCrewTool` for CrewAI, with an argument model built from the spec. Neither accepts a local function.
+- A CI job that installs both frameworks and fails if their tests skip.
+
+Still out of scope:
+
+- TypeScript wrappers for LangChain.js and similar frameworks.
+- Waiting for approval in the LangGraph node and MCP server, which still return at once.
