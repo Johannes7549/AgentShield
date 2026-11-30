@@ -23,28 +23,26 @@ Notifications (messages without an `id`) receive no response. Messages use `Cont
 <Tab value="Bash">
 
 ```bash
-python -m pip install "cryptography>=43,<47"
-export PYTHONPATH="sdk/python:integrations/mcp"
+python -m pip install ./sdk/python ./integrations/mcp
 export AGENTSHIELD_GATEWAY="http://127.0.0.1:8081"
 export AGENTSHIELD_AGENT_ID="<agent-uuid>"
 export AGENTSHIELD_ORGANIZATION_ID="<organization-uuid>"
 export AGENTSHIELD_SEED_FILE="$HOME/.agentshield/agent.seed"
 export AGENTSHIELD_TOOLS="sample.echo,http.request"
-python -m agentshield_mcp
+agentshield-mcp        # or: python -m agentshield_mcp
 ```
 
 </Tab>
 <Tab value="PowerShell">
 
 ```powershell
-python -m pip install "cryptography>=43,<47"
-$env:PYTHONPATH = "sdk/python;integrations/mcp"
+python -m pip install ./sdk/python ./integrations/mcp
 $env:AGENTSHIELD_GATEWAY = "http://127.0.0.1:8081"
 $env:AGENTSHIELD_AGENT_ID = "<agent-uuid>"
 $env:AGENTSHIELD_ORGANIZATION_ID = "<organization-uuid>"
 $env:AGENTSHIELD_SEED_FILE = "$env:USERPROFILE\.agentshield\agent.seed"
 $env:AGENTSHIELD_TOOLS = "sample.echo,http.request"
-python -m agentshield_mcp
+agentshield-mcp        # or: python -m agentshield_mcp
 ```
 
 </Tab>
@@ -62,14 +60,12 @@ The process exits with a message naming any missing required variable.
 
 ## Configure an MCP host
 
-Point your host at the module as a stdio server. The exact configuration format depends on the host; the command and environment are:
+Point your host at the `agentshield-mcp` command (installed with the package) as a stdio server. Use the command's full path if the host does not inherit your environment's `PATH`. The exact configuration format depends on the host; the command and environment are:
 
 ```json
 {
-  "command": "python",
-  "args": ["-m", "agentshield_mcp"],
+  "command": "agentshield-mcp",
   "env": {
-    "PYTHONPATH": "/path/to/AgentShield/sdk/python:/path/to/AgentShield/integrations/mcp",
     "AGENTSHIELD_GATEWAY": "http://127.0.0.1:8081",
     "AGENTSHIELD_AGENT_ID": "<agent-uuid>",
     "AGENTSHIELD_ORGANIZATION_ID": "<organization-uuid>",

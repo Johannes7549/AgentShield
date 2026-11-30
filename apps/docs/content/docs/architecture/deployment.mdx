@@ -61,24 +61,17 @@ Every published port binds to `127.0.0.1`. Application containers run with `read
 
 ## Kubernetes
 
-<Mermaid
-  title="Kubernetes network policy"
-  chart={`flowchart TB
-  agents[Agents] -->|8081| gw[gateway]
-  users[Users / ingress] -->|3000| db[dashboard]
-  db --> cp[control-plane]
-  gw --> ie[intelligence]
-  gw --> pg[(PostgreSQL)]
-  gw --> rd[(Redis)]
-  gw -->|public HTTPS only| ext[External APIs]
-  cp --> pg
-  cp --> s3[(Object storage)]
-  cp --> smtp[SMTP]
-  rl[event-relay] --> pg
-  rl --> nats[(NATS)]
-  rl --> s3
-  prom[metrics-scraper pods] -.-> gw & cp & ie & rl`}
-/>
+Network policy, as defined in the base:
+
+| Service | May accept | May open |
+| --- | --- | --- |
+| Gateway | Agents on 8081 | PostgreSQL, Redis, the analyzer, public HTTPS (private and link-local ranges excluded) |
+| Intelligence | The gateway only | Nothing |
+| Control plane | The dashboard only | PostgreSQL, object storage, SMTP |
+| Dashboard | Users on 3000 (the ingress controller in production) | The control plane |
+| Event relay | Metrics scrapes only | PostgreSQL, NATS, object storage |
+
+Every other path is denied. Metrics ports additionally accept pods labelled `agentshield.io/metrics-scraper: "true"`.
 
 The base enforces:
 

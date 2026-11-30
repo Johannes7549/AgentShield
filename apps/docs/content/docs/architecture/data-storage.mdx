@@ -8,21 +8,28 @@ PostgreSQL is the transactional source of truth. Redis holds short-lived counter
 ## Schema overview
 
 <Mermaid
-  title="Core data relationships"
+  title="Identity, policy, and enforcement tables"
+  caption="Identity, policy, and enforcement"
   chart={`erDiagram
   organizations ||--o{ memberships : has
   users ||--o{ memberships : holds
   organizations ||--o{ agents : owns
   agents ||--o{ agent_credentials : "signs with"
   organizations ||--o{ security_policies : defines
-  security_policies ||--o{ policy_versions : "versions (immutable)"
+  security_policies ||--o{ policy_versions : versions
   agents ||--o{ executions : runs
   executions ||--o{ tool_invocations : describes
   tool_invocations ||--o| authorization_decisions : "decided by"
-  authorization_decisions ||--o| approval_requests : "may require"
+  authorization_decisions ||--o| approval_requests : "may require"`}
+/>
+
+<Mermaid
+  title="Audit, detection, and pipeline tables"
+  caption="Audit, detection, and the event pipeline"
+  chart={`erDiagram
   organizations ||--o{ security_events : records
-  security_events ||--|| audit_chain : "linked by"
   organizations ||--|| audit_chain_heads : "head of chain"
+  security_events ||--|| audit_chain : "linked by"
   security_events ||--o| event_outbox : "queued in"
   security_events ||--o| evidence_objects : "evidence for"
   agents ||--o{ anomaly_alerts : "flagged in"

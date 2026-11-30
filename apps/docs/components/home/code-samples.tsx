@@ -110,7 +110,7 @@ graph.add_node("tools", GatewayToolNode(client))`,
   {
     label: 'MCP',
     lang: 'bash',
-    code: `export PYTHONPATH="sdk/python:integrations/mcp"
+    code: `python -m pip install ./sdk/python ./integrations/mcp
 export AGENTSHIELD_GATEWAY="http://127.0.0.1:8081"
 export AGENTSHIELD_AGENT_ID="<agent-uuid>"
 export AGENTSHIELD_ORGANIZATION_ID="<organization-uuid>"
@@ -118,7 +118,7 @@ export AGENTSHIELD_SEED_FILE="$HOME/.agentshield/agent.seed"
 export AGENTSHIELD_TOOLS="sample.echo,http.request"
 
 # stdio server: initialize, tools/list, ping, tools/call
-python -m agentshield_mcp`,
+agentshield-mcp`,
   },
 ];
 
