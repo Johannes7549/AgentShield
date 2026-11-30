@@ -241,6 +241,24 @@ Done in this revision:
 
 Still out of scope (Phase 13c and later):
 
-- Kubernetes manifests.
-- Publishing images to a registry, and signing them.
+- Kubernetes manifests. Done in Phase 13c.
+- Publishing images to a registry, and signing them. Done in Phase 13c.
 - OpenTelemetry tracing, log shipping, and an Alertmanager.
+
+## Phase 13c — Kubernetes and signed images
+
+Done in this revision:
+
+- Kustomize manifests in `infrastructure/kubernetes`:
+  - a base
+  - a dev overlay that runs the whole stack on a local cluster
+  - a production overlay with published images, two replicas, disruption budgets, and an ingress
+- The namespace enforces the restricted Pod Security Standard. A default-deny NetworkPolicy, with per-service rules on top, isolates every service. Every service connects as `agentshield_app`.
+- A release workflow publishes multi-architecture images to GitHub Container Registry with an SBOM and provenance on each version tag. It signs them with cosign keyless signing.
+- A CI job deploys the dev overlay to a kind cluster and signs in.
+
+Still out of scope:
+
+- A Helm chart, autoscaling, and operators for the data stores.
+- Admission-time signature enforcement, which is the operator's policy controller.
+- Dependency and image vulnerability scanning.

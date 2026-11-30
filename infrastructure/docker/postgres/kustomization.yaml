@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Packages the migrations for Kubernetes. The dev overlay mounts this
+# ConfigMap as the Postgres init directory, as Compose mounts the folder.
+# tests/test_repository_contracts.py fails if a migration is missing here.
+configMapGenerator:
+  - name: postgres-migrations
+    files:
+      - migrations/0001_init.sql
+      - migrations/0002_user_sessions.sql
+      - migrations/0003_chaos_scenarios.sql
+      - migrations/0004_app_role_rls.sql
+      - migrations/0005_invitations.sql
+      - migrations/0006_event_pipeline.sql

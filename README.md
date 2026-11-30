@@ -84,6 +84,14 @@ Prometheus scrapes every service. Grafana opens on `http://127.0.0.1:3001` with 
 
 Metrics are served on separate ports from the APIs and carry no organization or agent labels. See `infrastructure/monitoring/README.md`. Benchmarks and a recorded baseline are in `benchmarks/`.
 
+## Kubernetes and released images
+
+`infrastructure/kubernetes` has Kustomize manifests:
+- a dev overlay that runs the whole stack on a local cluster
+- a production overlay as a starting point
+
+Pushing a `v*.*.*` tag publishes signed multi-architecture images to `ghcr.io/<owner>/agentshield-<service>`. See `infrastructure/kubernetes/README.md` for deployment and for verifying signatures with cosign.
+
 ## Application processes
 
 ```powershell

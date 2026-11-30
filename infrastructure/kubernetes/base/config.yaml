@@ -1,0 +1,20 @@
+# Settings that are not secret. Overlays replace the values. Credentials come
+# from Secrets that the overlay or the operator creates:
+#
+#   agentshield-database      DATABASE_URL as the agentshield_app role
+#   agentshield-intelligence  INTELLIGENCE_TOKEN shared by gateway and analyzer
+#   agentshield-minio         MINIO_ACCESS_KEY, MINIO_SECRET_KEY
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agentshield-config
+data:
+  AGENTSHIELD_ENV: production
+  REDIS_URL: redis://redis:6379/0
+  NATS_URL: tls://nats:4222
+  INTELLIGENCE_URL: http://intelligence:8082
+  MINIO_ENDPOINT: minio:9000
+  MINIO_BUCKET: agentshield-evidence
+  MINIO_USE_SSL: "true"
+  DASHBOARD_URL: https://agentshield.example.com
+  CONTROL_PLANE_URL: http://control-plane:8080

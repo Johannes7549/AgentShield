@@ -112,6 +112,57 @@ jobs:
       - if: always()
         run: docker compose --profile app --profile observability down -v
 
+  # Deploys the dev overlay to a kind cluster, whose network plugin enforces
+  # NetworkPolicy, and checks that the stack comes up under the restricted Pod
+  # Security profile, that an owner can sign in, and that a pod outside the
+  # policies cannot reach the analyzer.
+  kubernetes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render both overlays
+        run: |
+          kubectl kustomize infrastructure/kubernetes/overlays/dev > /dev/null
+          kubectl kustomize infrastructure/kubernetes/overlays/production > /dev/null
+      - name: Create a cluster
+        run: |
+          # A pinned kind, whose kindnet enforces NetworkPolicy.
+          curl -fsSLo kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+          echo "aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  kind" | sha256sum -c -
+          sudo install kind /usr/local/bin/kind
+          kind create cluster --wait 180s
+      - run: docker compose --profile app build
+      - run: |
+          for s in gateway event-relay control-plane dashboard intelligence; do
+            kind load docker-image "agentshield/$s:local"
+          done
+      - run: kubectl apply -k infrastructure/kubernetes/overlays/dev
+      - name: Wait for the stack
+        run: |
+          kubectl -n agentshield wait --for=condition=complete job/minio-bucket job/bootstrap-owner --timeout=300s
+          kubectl -n agentshield wait --for=condition=Available deployment --all --timeout=300s
+      # After the dev overlay, so the namespace exists for a server-side dry run.
+      - name: Production overlay is valid for the API server
+        run: kubectl apply --dry-run=server -k infrastructure/kubernetes/overlays/production
+      - name: Owner signs in
+        run: |
+          kubectl -n agentshield port-forward svc/control-plane 8080:8080 &
+          sleep 3
+          curl -fsS -X POST -H 'Content-Type: application/json' \
+            -d '{"email":"owner@example.com","password":"change-me-local-only"}' \
+            http://127.0.0.1:8080/api/v1/sessions | grep -q '"token"'
+      - name: The analyzer refuses anything but the gateway
+        run: |
+          kubectl -n agentshield run probe --image=busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec --restart=Never --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"probe","image":"busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec","command":["sh","-c","if out=$(wget -q -T 5 -O /dev/null http://intelligence:8082/health/live 2>&1); then echo REACHED; else case \"$out\" in *\"bad address\"*) echo NO-DNS;; *) echo \"BLOCKED: $out\";; esac; fi"],"securityContext":{"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":true,"capabilities":{"drop":["ALL"]}}}]}}'
+          kubectl -n agentshield wait --for=jsonpath='{.status.phase}'=Succeeded pod/probe --timeout=120s
+          kubectl -n agentshield logs probe | tee probe.txt
+          # A timeout, not a DNS failure: the name resolved and the policy dropped it.
+          grep -q 'BLOCKED: .*timed out' probe.txt
+      - if: failure()
+        run: |
+          kubectl -n agentshield get pods -o wide
+          kubectl -n agentshield get events --sort-by=.lastTimestamp | tail -40
+
   node:
     runs-on: ubuntu-latest
     steps:

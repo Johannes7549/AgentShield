@@ -116,6 +116,45 @@ class RepositoryContractTests(unittest.TestCase):
         schema = json.loads(schema_path.read_text(encoding="utf-8"))
         self.assertIn("permissions", schema["required"])
 
+    def test_kubernetes_ships_every_migration(self) -> None:
+        postgres = ROOT / "infrastructure" / "docker" / "postgres"
+        listed = (postgres / "kustomization.yaml").read_text(encoding="utf-8")
+        for migration in sorted((postgres / "migrations").glob("*.sql")):
+            self.assertIn(f"- migrations/{migration.name}\n", listed, migration.name)
+
+    def test_kubernetes_workloads_are_locked_down(self) -> None:
+        # Text checks, so the test needs no YAML parser. Every pod has one
+        # container, so a setting present in the document applies to it.
+        kubernetes = ROOT / "infrastructure" / "kubernetes"
+        workloads = 0
+        for path in sorted(kubernetes.rglob("*.yaml")):
+            if path.name == "kustomization.yaml":
+                continue
+            for document in path.read_text(encoding="utf-8").split("\n---\n"):
+                kinds = ("kind: Deployment\n", "kind: StatefulSet\n", "kind: Job\n")
+                if not any(kind in document for kind in kinds):
+                    continue
+                workloads += 1
+                where = f"{path.relative_to(ROOT)}: {document.split('name: ')[1].split()[0]}"
+                for required in (
+                    "automountServiceAccountToken: false",
+                    # Service links inject CONTROL_PLANE_PORT=tcp://..., which
+                    # collides with the control plane's own setting.
+                    "enableServiceLinks: false",
+                    "runAsNonRoot: true",
+                    "type: RuntimeDefault",
+                    "allowPrivilegeEscalation: false",
+                    "readOnlyRootFilesystem: true",
+                    'drop: ["ALL"]',
+                ):
+                    self.assertIn(required, document, where)
+                for line in document.splitlines():
+                    image = line.strip().removeprefix("image: ")
+                    if line.strip().startswith("image: ") and "/" in image and ":" in image:
+                        # Third-party images are pinned. Our own are set by overlays.
+                        self.assertIn("@sha256:", image, where)
+        self.assertGreaterEqual(workloads, 11)
+
 
 if __name__ == "__main__":
     unittest.main()
