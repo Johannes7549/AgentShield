@@ -1,0 +1,163 @@
+---
+title: Tool Execution
+description: The authorize-then-execute flow over HTTP, with complete request and response examples for allow, deny, approval, and adapter results.
+---
+
+A tool call is two signed requests to the gateway. This page walks through both with concrete bodies. For the lifecycle and guarantees, see [Tool execution lifecycle](/docs/fundamentals/tool-execution-lifecycle).
+
+<Mermaid
+  title="Agent request lifecycle"
+  chart={`sequenceDiagram
+  autonumber
+  participant SDK as Agent SDK
+  participant GW as Gateway
+  participant RD as Redis
+  participant DB as PostgreSQL
+  participant AD as Adapter
+  SDK->>GW: POST /api/v1/runtime/authorize (signed)
+  GW->>RD: reserve nonce, charge budgets
+  GW->>DB: load agent + policies
+  GW->>GW: evaluate
+  GW->>DB: invocation + decision + event + audit link
+  GW-->>SDK: 200 allow / 200 require_approval / 403 deny
+  SDK->>GW: POST /api/v1/runtime/execute (signed)
+  GW->>DB: claim (dispatched_at)
+  GW->>AD: run once, with deadline
+  AD-->>GW: result
+  GW->>DB: completed + redacted result + tool.executed
+  GW-->>SDK: 200 result (+ analysis)`}
+/>
+
+## 1. Authorize
+
+```json title="POST /api/v1/runtime/authorize"
+{
+  "agent_id": "3f2b8c1e-6a4d-4f7e-9b21-5c8d0e7a4b13",
+  "organization_id": "9a7e5d2c-1b3f-4c6a-8e0d-2f4b6a8c0e1d",
+  "execution_id": "c4d6e8f0-2a4c-4e6a-8c0e-1a3c5e7a9b2d",
+  "tool_name": "http.request",
+  "operation": "http.get",
+  "resource": "https://api.github.com/repos/octo/hello",
+  "arguments": { "headers": { "Accept": "application/json" } },
+  "requested_at": "2026-11-30T12:00:00Z",
+  "idempotency_key": "idem-5f0d2c8e9a1b4c7d9e0f1a2b3c4d5e6f"
+}
+```
+
+<Tabs items={['allow (200)', 'require_approval (200)', 'deny (403)', 'rate limited (429)']}>
+<Tab value="allow (200)">
+
+```json
+{
+  "decision_id": "7f1c2a9e-4b3d-4e5f-8a6b-1c2d3e4f5a6b",
+  "outcome": "allow",
+  "explanation": {
+    "policy_id": "2e8d…",
+    "policy_version": 3,
+    "matched_rule": "allowed:http.get",
+    "reason": "allowed"
+  }
+}
+```
+
+</Tab>
+<Tab value="require_approval (200)">
+
+```json
+{
+  "decision_id": "7f1c2a9e-…",
+  "outcome": "require_approval",
+  "explanation": { "policy_id": "2e8d…", "policy_version": 3, "matched_rule": "approval_required:http.post", "reason": "approval required" },
+  "approval_id": "3b9e0c1d-…",
+  "approval_expires_at": "2026-11-30T12:15:00Z"
+}
+```
+
+</Tab>
+<Tab value="deny (403)">
+
+```json
+{
+  "decision_id": "7f1c2a9e-…",
+  "outcome": "deny",
+  "explanation": { "reason": "default deny" }
+}
+```
+
+</Tab>
+<Tab value="rate limited (429)">
+
+```json
+{ "error": { "code": "rate_limited", "message": "request rate limit exceeded", "request_id": "…" } }
+```
+
+</Tab>
+</Tabs>
+
+## 2. Execute
+
+```json title="POST /api/v1/runtime/execute"
+{
+  "decision_id": "7f1c2a9e-4b3d-4e5f-8a6b-1c2d3e4f5a6b",
+  "idempotency_key": "idem-5f0d2c8e9a1b4c7d9e0f1a2b3c4d5e6f",
+  "arguments": { "headers": { "Accept": "application/json" } }
+}
+```
+
+For a `require_approval` decision, add `"approval_id"` after a person approves it.
+
+```json title="200 OK"
+{
+  "decision_id": "7f1c2a9e-4b3d-4e5f-8a6b-1c2d3e4f5a6b",
+  "outcome": "allow",
+  "adapter": "http.request",
+  "result": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json; charset=utf-8" },
+    "truncated": false,
+    "json": { "id": 1296269, "full_name": "octo/hello" }
+  },
+  "analysis": { "status": "clean", "ruleset": "2026.11.1", "verdict": "none", "findings": [] }
+}
+```
+
+`analysis` is present only when the gateway has `INTELLIGENCE_URL`.
+
+## Execute errors
+
+| Status | Code | Cause | Retry? |
+| --- | --- | --- | --- |
+| 400 | `validation_failed` | Body invalid, or the adapter rejected the call (non-canonical URL, host not allowed, blocked address, unsupported argument) | Fix the request; authorize again |
+| 403 | `forbidden` | The decision is `deny`, or the agent is no longer active | No |
+| 404 | `not_found` | No such decision for this agent | No |
+| 409 | `approval_required` | `require_approval` without an approved approval | After approval |
+| 409 | `approval_expired` | The approval expired | Authorize again |
+| 409 | `conflict` | Idempotency key or arguments mismatch, approval mismatch or rejected, or a previous attempt failed or was interrupted | Authorize again |
+| 500 | `internal_error` | Adapter timeout ("tool adapter timed out") or a server failure | Authorize again |
+| 501 | `not_implemented` | No adapter for the tool or operation | No |
+| 503 | `circuit_open` | The tool's circuit is open | After 30 s |
+
+## Sample adapter
+
+`sample.echo` ignores arguments and returns its inputs:
+
+```json
+{
+  "decision_id": "…",
+  "outcome": "allow",
+  "adapter": "sample.echo",
+  "result": {
+    "adapter": "sample.echo",
+    "label": "sample adapter with no external side effect",
+    "operation": "sample.echo",
+    "resource": "demo"
+  }
+}
+```
+
+## Full contracts
+
+<Cards>
+  <Card title="Authorize" href="/docs/api-reference/gateway-api#authorizeToolCall" />
+  <Card title="Execute" href="/docs/api-reference/gateway-api#executeToolCall" />
+</Cards>

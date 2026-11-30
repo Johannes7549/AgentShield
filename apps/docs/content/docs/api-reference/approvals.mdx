@@ -1,0 +1,37 @@
+---
+title: Approval Management
+description: List pending approval requests with the request under review, and approve or reject them.
+---
+
+Approval requests are created by the gateway when policy returns `require_approval`. Humans with the `owner`, `admin`, or `approver` role decide them here. Lifecycle and binding rules: [Human approvals](/docs/fundamentals/human-approvals).
+
+## List approvals
+
+Listing also marks pending requests past their `expires_at` as `expired`. Each item includes what an approver needs to decide: the tool, operation, resource, **redacted** arguments, request time, and the policy reason.
+
+<ApiOperation spec="control-plane" operationId="listApprovals" />
+
+## Approve
+
+Approving records the deciding user and time, and appends `approval.decided`. It does not execute anything; the agent's next execute call with this `approval_id` consumes it.
+
+<ApiOperation spec="control-plane" operationId="approveRequest" />
+
+| Error | Cause |
+| --- | --- |
+| `403 self_approval` | The deciding user's id equals the agent id |
+| `404 not_found` | No such approval in your organization |
+| `409 approval_expired` | `expires_at` has passed |
+| `409 conflict` | The approval is not `pending` |
+
+## Reject
+
+<ApiOperation spec="control-plane" operationId="rejectRequest" />
+
+A rejected approval cannot be approved or consumed. The agent's execute call returns `409 conflict`.
+
+## Reserved
+
+<ApiOperation spec="control-plane" operationId="createApproval" />
+
+This operation is reserved in the contract for a gateway service identity and is not registered. Approval requests are created only by the gateway, bound to the exact request body, so no caller can mint one.

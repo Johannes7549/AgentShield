@@ -1,0 +1,16 @@
+{
+  "title": "Fundamentals",
+  "icon": "Layers",
+  "pages": [
+    "agent-identity",
+    "trust-boundaries",
+    "authentication",
+    "request-signing",
+    "authorization",
+    "policy-evaluation",
+    "tool-execution-lifecycle",
+    "budgets-and-limits",
+    "human-approvals",
+    "credential-lifecycle"
+  ]
+}

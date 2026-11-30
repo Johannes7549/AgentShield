@@ -1,0 +1,85 @@
+---
+title: Events
+description: Read security events, incidents, alerts, audit links, and evidence over HTTP, follow the live stream, and subscribe to events on NATS JetStream.
+---
+
+AgentShield exposes its security record three ways: paged HTTP reads on the control plane, a server-sent event stream for live views, and a NATS JetStream stream for integrations.
+
+## Event types
+
+| Type | Written by | When |
+| --- | --- | --- |
+| `authorization.decided` | Gateway | Every recorded decision |
+| `tool.executed` | Gateway | An execution completed |
+| `tool.failed` | Gateway | An execution failed (`timeout`, `rejected`, `adapter_error`) |
+| `content.flagged` | Gateway | Content analysis flagged a result or arguments |
+| `agent.registered`, `agent.suspended`, `agent.resumed`, `agent.revoked` | Control plane | Agent lifecycle |
+| `credential.rotated` | Control plane | Key rotation |
+| `approval.decided` | Control plane | Approve or reject |
+| `alert.acknowledged`, `alert.resolved` | Control plane | Alert triage |
+| `evidence.viewed`, `evidence.integrity_failed` | Control plane | Evidence reads |
+| `member.*` | Control plane | Membership and password changes |
+
+## Read events
+
+Owner, admin, auditor, and operator. Events are newest first; `limit` is 1–200 (default 50).
+
+<ApiOperation spec="control-plane" operationId="listEvents" />
+
+## Live stream
+
+`GET /api/v1/events/stream` is a server-sent events endpoint for the same roles. It sends the latest page of 20 events immediately and then every five seconds. The dashboard's overview uses it and falls back to polling if the stream drops.
+
+```bash
+curl -N http://127.0.0.1:8080/api/v1/events/stream -H "Authorization: Bearer $TOKEN"
+```
+
+```text
+data: {"items":[{"id":"…","event_type":"tool.executed","occurred_at":"…","payload_redacted":{…}}],"next_cursor":"…"}
+```
+
+This route is served by the control plane in addition to the OpenAPI contract.
+
+## Incidents, alerts, and audit
+
+<ApiOperation spec="control-plane" operationId="listIncidents" />
+
+<ApiOperation spec="control-plane" operationId="listAlerts" />
+
+<ApiOperation spec="control-plane" operationId="changeAlert" />
+
+Alert status moves forward only, through `open`, `acknowledged`, and `resolved`, never back. Owners and admins change it; each change is audited.
+
+<ApiOperation spec="control-plane" operationId="listAuditLinks" />
+
+<ApiOperation spec="control-plane" operationId="exportAuditHead" />
+
+## Evidence
+
+<ApiOperation spec="control-plane" operationId="readEvidence" />
+
+## NATS JetStream
+
+Every committed event is published by the event relay:
+
+| Property | Value |
+| --- | --- |
+| Stream | `AGENTSHIELD_EVENTS` |
+| Subject | `agentshield.events.<organization id>.<event type>` |
+| Deduplication | `Nats-Msg-Id` = event id; 10-minute window |
+| Retention | 7 days |
+
+```json title="Message body"
+{
+  "id": "6d0c…",
+  "organization_id": "9a7e5d2c-…",
+  "agent_id": "3f2b8c1e-…",
+  "execution_id": "c4d6e8f0-…",
+  "event_type": "tool.executed",
+  "occurred_at": "2026-11-30T12:00:01.123456Z",
+  "payload": { "…": "redacted payload as stored" },
+  "audit_hash": "4be1…"
+}
+```
+
+Subscribe with a filter such as `agentshield.events.<org>.tool.*` or `agentshield.events.*.content.flagged`. See [Event streaming](/docs/operations/event-streaming) for consumer setup.

@@ -1,0 +1,24 @@
+{
+  "title": "AgentShield",
+  "pages": [
+    "---Getting Started---",
+    "index",
+    "why-agentshield",
+    "quickstart",
+    "installation",
+    "core-concepts",
+    "architecture-overview",
+    "---Learn---",
+    "fundamentals",
+    "architecture",
+    "security",
+    "---Build---",
+    "integrations",
+    "api-reference",
+    "---Run---",
+    "self-hosting",
+    "operations",
+    "---Project---",
+    "contributing"
+  ]
+}

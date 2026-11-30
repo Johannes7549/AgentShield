@@ -1,0 +1,51 @@
+---
+title: API Reference
+description: The AgentShield HTTP APIs. Two services, two authentication schemes, one error envelope. Rendered from the OpenAPI contracts in the repository.
+---
+
+AgentShield exposes two HTTP APIs on separate origins. They never share authentication.
+
+| API | Default origin | Callers | Authentication | Contract |
+| --- | --- | --- | --- | --- |
+| [Gateway API](/docs/api-reference/gateway-api) | `http://127.0.0.1:8081` | Agents | [Ed25519 request signature](/docs/api-reference/authentication#agent-signatures) | `docs/api/gateway.openapi.yaml` |
+| [Control plane API](/docs/api-reference/control-plane-api) | `http://127.0.0.1:8080` | Humans and automation acting for them | [Bearer session](/docs/api-reference/authentication#bearer-sessions) | `docs/api/control-plane.openapi.yaml` |
+
+Every endpoint in this reference is rendered at build time from those OpenAPI 3.1 files, so the reference cannot list an operation the contract does not define.
+
+## Conventions
+
+- **JSON only.** Requests and responses are `application/json` with UTF-8.
+- **Versioned paths.** Management routes live under `/api/v1/...`; enforcement routes under `/api/v1/runtime/...`. Health routes are `/health/live` and `/health/ready` on every service.
+- **Strict bodies.** Unknown fields are rejected with `400 validation_failed`.
+- **UUID identifiers** for agents, policies, approvals, decisions, and executions.
+- **Timestamps** are RFC 3339 in UTC.
+- **Pagination.** List routes that page accept `limit` and an opaque `cursor`, and return `items` with `next_cursor`.
+- **Errors** use one envelope everywhere. See [Error responses](/docs/api-reference/errors).
+- **Security headers.** Responses carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store`.
+
+## Gateway operations
+
+<ApiIndex spec="gateway" base="/docs/api-reference/gateway-api" />
+
+## Control plane operations
+
+<ApiIndex spec="control-plane" base="/docs/api-reference/control-plane-api" />
+
+<Callout title="Reserved operations">
+  The contract reserves `POST /api/v1/approvals` for a gateway service identity. The control plane does not register it, because the gateway is the only writer of approval requests. Calls return `404`.
+</Callout>
+
+In addition to the contract, the control plane serves `GET /api/v1/events/stream`, a server-sent events stream for the console. See [Events](/docs/api-reference/events#live-stream).
+
+## Guides by topic
+
+<Cards>
+  <Card title="Authentication" href="/docs/api-reference/authentication" />
+  <Card title="Agent management" href="/docs/api-reference/agents" />
+  <Card title="Policy management" href="/docs/api-reference/policies" />
+  <Card title="Approval management" href="/docs/api-reference/approvals" />
+  <Card title="Tool execution" href="/docs/api-reference/tool-execution" />
+  <Card title="Events" href="/docs/api-reference/events" />
+  <Card title="Error responses" href="/docs/api-reference/errors" />
+  <Card title="Status codes" href="/docs/api-reference/status-codes" />
+</Cards>

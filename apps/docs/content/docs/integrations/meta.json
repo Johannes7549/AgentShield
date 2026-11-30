@@ -1,0 +1,14 @@
+{
+  "title": "Integrations",
+  "icon": "Plug",
+  "pages": [
+    "index",
+    "python-sdk",
+    "typescript-sdk",
+    "langgraph",
+    "langchain",
+    "crewai",
+    "mcp",
+    "custom-tools"
+  ]
+}

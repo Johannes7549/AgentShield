@@ -1,0 +1,53 @@
+---
+title: Community and Roadmap
+description: How AgentShield evolves. Where work is tracked, how decisions are recorded, and the architectural directions the platform is built to support.
+---
+
+## Where work happens
+
+- **Code and discussion:** [github.com/Johannes7549/AgentShield](https://github.com/Johannes7549/AgentShield). Issues and pull requests are the place to propose changes.
+- **Decisions:** architecture decision records in `docs/adr/`. Each records context, the decision, consequences, and rejected alternatives.
+- **Progress:** `docs/DEVELOPMENT_ROADMAP.md` tracks work by phase. An item is done only when the code and tests exist.
+
+## How the platform has grown
+
+AgentShield has been built in phases, each recorded in an ADR:
+
+| Phase | Delivered |
+| --- | --- |
+| 0 — Foundation | Service boundaries, schema, contracts, primitives |
+| 1 — Enforcement | Signed authorize, policy evaluation, decisions, audit chain |
+| 2 — SDKs | Python and TypeScript clients, LangGraph and MCP |
+| 3 — Lifecycle | Approvals, credential rotation, suspension, revocation |
+| 4 — Reliability | Budgets, deadlines, circuits, behavioral incidents |
+| 5 — Chaos | Executable defensive-property catalog |
+| 6 — Operations | Console, RLS app role, audit head exports |
+| 7 — Adapters | Adapter registry and `http.request` |
+| 8 — Content analysis | Prompt injection and secret detection |
+| 9 — Event pipeline | Transactional outbox, JetStream, evidence, reliability |
+| 10–11 — Console and accounts | Console actions, members, invitations |
+| 12 — Frameworks | LangChain and CrewAI |
+| 13 — Delivery | Containers, metrics and dashboards, Kubernetes, signed releases |
+
+## Architectural directions
+
+The architecture has explicit extension points. These are the directions it is designed to grow in; the ADRs and roadmap describe each in detail.
+
+| Direction | Extension point |
+| --- | --- |
+| More tool types | The adapter registry. New adapters (for example databases or file stores) are designed for the scope they are limited to |
+| Richer resource matching | ADR 0004's resource rules. Prefix or pattern rules would extend the precedence definition |
+| Stronger detection | The `/v1/analyze` contract. Model-based classifiers can join as advisory second opinions |
+| Stream consumers | The JetStream subjects. Analysis, SIEM forwarding, and analytical storage subscribe without touching the hot path |
+| Alternative evaluators | The decision contract. An OPA-backed evaluator must preserve precedence and default deny |
+| TypeScript framework wrappers | The TypeScript SDK, following the same no-local-function rule |
+| Deployment tooling | The Kustomize base. A Helm chart, autoscaling, and admission-time signature enforcement build on it |
+| Observability | Request logs already carry trace and span ids for distributed tracing and log shipping |
+
+## Getting involved
+
+<Cards>
+  <Card title="Development environment" href="/docs/contributing/development-environment" />
+  <Card title="Contribution guidelines" href="/docs/contributing/guidelines" />
+  <Card title="Writing integrations" href="/docs/contributing/writing-integrations" />
+</Cards>

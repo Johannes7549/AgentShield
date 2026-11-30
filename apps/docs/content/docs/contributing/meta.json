@@ -1,0 +1,14 @@
+{
+  "title": "Contributing",
+  "icon": "GitPullRequest",
+  "pages": [
+    "development-environment",
+    "repository-structure",
+    "local-setup",
+    "running-tests",
+    "writing-integrations",
+    "guidelines",
+    "reporting-vulnerabilities",
+    "community-and-roadmap"
+  ]
+}

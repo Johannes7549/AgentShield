@@ -1,0 +1,16 @@
+{
+  "title": "Architecture",
+  "icon": "Network",
+  "pages": [
+    "index",
+    "gateway",
+    "control-plane",
+    "policy-engine",
+    "tool-execution",
+    "intelligence-engine",
+    "event-processing",
+    "data-storage",
+    "observability",
+    "deployment"
+  ]
+}

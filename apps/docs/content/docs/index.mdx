@@ -1,0 +1,91 @@
+---
+title: Introduction
+description: AgentShield is a security and authorization gateway that sits between autonomous AI agents and the tools they call.
+icon: BookOpen
+---
+
+AgentShield moves the decision about whether an agent's tool call may run **out of the agent** and into a gateway the agent cannot influence. Every call is signed by the agent's own key, authenticated, checked against budgets and a deterministic policy, recorded in a tamper-evident audit chain, and only then executed by an adapter that the gateway controls.
+
+The agent can be wrong, compromised, or steered by content it read. AgentShield is designed so that none of those failures turns into an unauthorized action.
+
+<SystemDiagram />
+
+## What AgentShield does
+
+<Cards>
+  <Card title="Authenticates every request" href="/docs/fundamentals/authentication">
+    Ed25519 signatures over the raw request body, a 60-second clock window, and single-use nonces.
+  </Card>
+  <Card title="Decides deterministically" href="/docs/fundamentals/policy-evaluation">
+    `allow`, `deny`, or `require_approval` from organization and agent policies. Unmatched actions are denied.
+  </Card>
+  <Card title="Controls execution" href="/docs/fundamentals/tool-execution-lifecycle">
+    Tools run only in registered gateway adapters, at most once per decision, with arguments bound by hash.
+  </Card>
+  <Card title="Puts people in the loop" href="/docs/fundamentals/human-approvals">
+    Sensitive actions wait for an approver. The approval binds to the exact request and is consumed once.
+  </Card>
+  <Card title="Limits blast radius" href="/docs/fundamentals/budgets-and-limits">
+    Per-agent request, tool-call, and token budgets, adapter deadlines, and circuit breakers.
+  </Card>
+  <Card title="Leaves evidence" href="/docs/security/auditability">
+    A per-organization hash chain, redacted events, verified evidence bundles, and a live event stream.
+  </Card>
+</Cards>
+
+## How a call flows
+
+An agent built with LangGraph, LangChain, CrewAI, MCP, or plain Python or TypeScript calls a tool through an AgentShield client. The client signs the request and sends it to the gateway in two steps:
+
+1. **Authorize.** `POST /api/v1/runtime/authorize` authenticates the agent, applies budgets, evaluates policy, and records the decision in one database transaction.
+2. **Execute.** `POST /api/v1/runtime/execute` runs an allowed (or human-approved) decision through the registered adapter, once, and returns the result along with optional content analysis.
+
+```python
+from agentshield_sdk import Client
+
+client = Client(gateway="http://127.0.0.1:8081", agent_id=AGENT_ID, organization_id=ORG_ID, seed=SEED)
+
+# authorize, then execute only when the outcome is allow
+executed = client.call_tool(
+    tool_name="sample.echo",
+    operation="sample.echo",
+    resource="demo",
+    arguments={},
+)
+```
+
+Operators manage agents, policies, approvals, alerts, and members through the [control plane](/docs/architecture/control-plane) and the [dashboard](/docs/operations/dashboard). Committed security events stream to NATS JetStream through a [transactional outbox](/docs/architecture/event-processing).
+
+## Components
+
+| Component | Language | Role |
+| --- | --- | --- |
+| [Runtime gateway](/docs/architecture/gateway) | Go | Authenticates agents, enforces budgets, evaluates policy, executes adapters, appends the audit chain |
+| [Policy engine](/docs/architecture/policy-engine) | Go library | Pure, in-process evaluation of `allow`, `deny`, and `require_approval` |
+| [Identity library](/docs/fundamentals/request-signing) | Go library | The v1 signing input and Ed25519 verification |
+| [Control plane](/docs/architecture/control-plane) | NestJS | Sessions, members, agents, credentials, policies, approvals, alerts, evidence, audit reads |
+| [Dashboard](/docs/operations/dashboard) | Next.js | Role-aware operations console |
+| [Intelligence engine](/docs/architecture/intelligence-engine) | Python | Advisory detection of prompt injection and secret leaks |
+| [Event relay](/docs/architecture/event-processing) | Go | Outbox to JetStream, evidence bundles to MinIO, reliability metrics |
+| [SDKs and integrations](/docs/integrations) | Python, TypeScript | Signed clients and gateway-only framework tools |
+
+## Where to start
+
+<Cards>
+  <Card title="Quickstart" href="/docs/quickstart">
+    Start the full stack with Docker Compose and send your first signed tool call.
+  </Card>
+  <Card title="Core concepts" href="/docs/core-concepts">
+    The vocabulary used across AgentShield: agents, decisions, approvals, adapters, events.
+  </Card>
+  <Card title="Security model" href="/docs/security">
+    What AgentShield enforces, what it assumes, and what is outside its scope.
+  </Card>
+  <Card title="API reference" href="/docs/api-reference">
+    Every gateway and control plane endpoint, rendered from the OpenAPI contracts.
+  </Card>
+</Cards>
+
+<Callout title="Versioning">
+  This documentation describes AgentShield `0.1.0`, the version reported by every service's health endpoint. The OpenAPI contracts in `docs/api/` are versioned under `/api/v1`.
+</Callout>

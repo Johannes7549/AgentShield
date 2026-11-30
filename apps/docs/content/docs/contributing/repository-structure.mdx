@@ -1,0 +1,71 @@
+---
+title: Repository Structure
+description: A map of the AgentShield repository. Where each service, library, contract, migration, and deployment file lives.
+---
+
+<Files>
+  <Folder name="AgentShield" defaultOpen>
+    <Folder name="apps" defaultOpen>
+      <File name="control-plane — NestJS management API" />
+      <File name="dashboard — Next.js operations console" />
+      <File name="intelligence-engine — Python content analysis" />
+      <File name="docs — this documentation site (Next.js + Fumadocs)" />
+    </Folder>
+    <Folder name="runtime" defaultOpen>
+      <File name="gateway — Go gateway, event relay, chaos harness" />
+      <File name="policy-engine — deterministic evaluator (Go library)" />
+      <File name="identity — v1 request signature (Go library)" />
+    </Folder>
+    <Folder name="sdk">
+      <File name="python — agentshield_sdk" />
+      <File name="typescript — @agentshield/sdk" />
+    </Folder>
+    <Folder name="integrations">
+      <File name="langgraph — GatewayToolNode" />
+      <File name="langchain — GatewayTool" />
+      <File name="crewai — GatewayCrewTool" />
+      <File name="mcp — GatewayMCPServer" />
+    </Folder>
+    <Folder name="docs">
+      <File name="ARCHITECTURE.md, SECURITY_MODEL.md, DEVELOPMENT_ROADMAP.md" />
+      <File name="adr/ — architecture decision records" />
+      <File name="api/ — OpenAPI contracts" />
+      <File name="schemas/policy.schema.json" />
+      <File name="examples/ — policies and gateway tools file" />
+    </Folder>
+    <Folder name="infrastructure">
+      <File name="docker/postgres/migrations — schema source of truth" />
+      <File name="kubernetes — Kustomize base and overlays" />
+      <File name="monitoring — Prometheus, alerts, Grafana" />
+    </Folder>
+    <Folder name="chaos-engine">
+      <File name="scenarios/CATALOG.md" />
+    </Folder>
+    <File name="examples/sample-agent" />
+    <File name="benchmarks" />
+    <File name="tests — repository contracts and Python integration tests" />
+    <File name="scripts — test.ps1, lint.ps1" />
+    <File name="docker-compose.yml, Makefile, go.work, package.json" />
+  </Folder>
+</Files>
+
+## Sources of truth
+
+| Concern | Source of truth | Rule |
+| --- | --- | --- |
+| Database schema | `infrastructure/docker/postgres/migrations/` | Schema changes are new SQL files. No framework creates tables from classes |
+| API contracts | `docs/api/*.openapi.yaml` | Change OpenAPI and implementation together; unfinished routes stay unregistered |
+| Authorization rules | `docs/adr/0004-authorization-decisions.md` and `runtime/policy-engine` | Precedence and default deny are normative |
+| Signing input | `docs/adr/0003-agent-identity.md` and `runtime/identity` | SDKs reproduce it and pass the shared vector |
+| Design decisions | `docs/adr/` | Moving a boundary, rule, or store needs an ADR |
+
+## Module boundaries
+
+- `runtime/policy-engine` and `runtime/identity` are libraries with no storage or network clients.
+- Services share contracts, not code: there is no shared database module or ORM model.
+- The gateway's `internal/authz` depends on interfaces; PostgreSQL and Redis implementations are wired in `cmd/gateway`.
+- Integrations depend only on the Python SDK and their framework.
+
+## The documentation site
+
+`apps/docs` is a standalone Next.js application using Fumadocs. It is intentionally **not** an npm workspace of the root, so its dependencies cannot affect the services. It keeps a synced copy of `docs/api/*.openapi.yaml` in `apps/docs/openapi/`, refreshed by `npm run sync:openapi` (run automatically before `dev` and `build`), and renders the API reference from it.

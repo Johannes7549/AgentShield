@@ -1,0 +1,17 @@
+{
+  "title": "API Reference",
+  "icon": "Terminal",
+  "pages": [
+    "index",
+    "gateway-api",
+    "control-plane-api",
+    "authentication",
+    "agents",
+    "policies",
+    "approvals",
+    "tool-execution",
+    "events",
+    "errors",
+    "status-codes"
+  ]
+}

@@ -1,0 +1,30 @@
+---
+title: Reporting Vulnerabilities
+description: How contributors and researchers should handle a suspected security issue in AgentShield.
+---
+
+If you find something that could be a vulnerability while contributing, **stop and report it privately** instead of fixing it in a public pull request. A public fix discloses the issue before deployments can update.
+
+## Do
+
+- Report privately through the repository's [Security tab](https://github.com/Johannes7549/AgentShield/security) on GitHub.
+- Include the component, the commit, the impact, and reproduction steps against a local deployment.
+- Keep the details private until a fix is released.
+
+## Do not
+
+- Open a public issue, discussion, or pull request describing the vulnerability.
+- Test against deployments you do not own.
+- Include real credentials or customer data in a report.
+
+## What counts
+
+Anything that lets a request run without a recorded decision, turns an error into an allow, bypasses signature or replay checks, executes a decision twice or with different arguments, lets an agent approve itself, crosses organization boundaries, escapes the `http.request` host or address checks, or exposes credentials. The full scope is in the [Security disclosure policy](/docs/security/disclosure-policy).
+
+## Not vulnerabilities
+
+The development credentials in `docker-compose.yml` and `.env.example` are intentionally weak, local, and documented. Finding them is not a vulnerability.
+
+## After a fix
+
+Security fixes include a regression test that fails without the fix, and, where a decision or boundary changes, an ADR update.

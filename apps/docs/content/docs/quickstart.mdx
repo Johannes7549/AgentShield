@@ -1,0 +1,283 @@
+---
+title: Quickstart
+description: Start the full AgentShield stack with Docker Compose, register an agent, write a policy, and send your first signed tool call.
+icon: Rocket
+---
+
+This guide runs every AgentShield service locally, creates an owner account, registers an agent key, allows one action, and calls it through the Python SDK. It takes about ten minutes, most of it image builds.
+
+<Callout type="warn" title="Local development only">
+  Compose uses the development credentials from `.env.example` and binds every published port to `127.0.0.1`. Do not reuse these values in any other environment. See [Production deployment](/docs/self-hosting/production).
+</Callout>
+
+## Prerequisites
+
+- Docker Desktop (or Docker Engine with Compose v2), running
+- Git
+- Python 3.11 or newer, for the sample agent
+- `curl` or PowerShell's `Invoke-RestMethod`
+
+<Steps>
+<Step>
+
+### Clone the repository
+
+```bash
+git clone https://github.com/Johannes7549/AgentShield.git
+cd AgentShield
+```
+
+</Step>
+<Step>
+
+### Start the stack
+
+The `app` profile builds and starts the gateway, event relay, control plane, dashboard, and intelligence engine next to PostgreSQL, Redis, NATS, MinIO, and Mailpit.
+
+```bash
+docker compose --profile app up -d --build
+docker compose ps
+```
+
+Wait until every service reports `healthy`. Each image checks its own readiness.
+
+</Step>
+<Step>
+
+### Create the owner
+
+The bootstrap command inserts one organization and one owner with an Argon2id password hash. It reads `AGENTSHIELD_BOOTSTRAP_*`, which default to the values in `.env.example`.
+
+```bash
+docker compose --profile app run --rm control-plane node apps/control-plane/dist/bootstrap.js
+```
+
+The default owner is `owner@example.com` with password `change-me-local-only`. The command refuses to run when `AGENTSHIELD_ENV=production`.
+
+</Step>
+<Step>
+
+### Sign in to the control plane
+
+<Tabs items={['Bash', 'PowerShell']}>
+<Tab value="Bash">
+
+```bash
+TOKEN=$(curl -s http://127.0.0.1:8080/api/v1/sessions \
+  -H "Content-Type: application/json" \
+  -d '{"email":"owner@example.com","password":"change-me-local-only"}' | python -c "import json,sys; print(json.load(sys.stdin)['token'])")
+```
+
+</Tab>
+<Tab value="PowerShell">
+
+```powershell
+$session = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/api/v1/sessions `
+  -ContentType "application/json" `
+  -Body '{"email":"owner@example.com","password":"change-me-local-only"}'
+$TOKEN = $session.token
+```
+
+</Tab>
+</Tabs>
+
+The response carries `token`, `expires_at`, and `organization_id`. The token is shown once and expires after 12 hours. Only its SHA-256 is stored.
+
+</Step>
+<Step>
+
+### Create an agent key
+
+The agent's private key is a 32-byte Ed25519 seed that never leaves your machine. AgentShield stores only the public key.
+
+<Tabs items={['Bash', 'PowerShell']}>
+<Tab value="Bash">
+
+```bash
+python -m pip install ./sdk/python
+python -c "import secrets, pathlib; pathlib.Path('agent.seed').write_bytes(secrets.token_bytes(32))"
+PUBLIC_KEY=$(python -c "from pathlib import Path; from agentshield_sdk import public_key; print(public_key(Path('agent.seed').read_bytes()))")
+echo "$PUBLIC_KEY"
+```
+
+</Tab>
+<Tab value="PowerShell">
+
+```powershell
+python -m pip install ./sdk/python
+python -c "import secrets, pathlib; pathlib.Path('agent.seed').write_bytes(secrets.token_bytes(32))"
+$PUBLIC_KEY = python -c "from pathlib import Path; from agentshield_sdk import public_key; print(public_key(Path('agent.seed').read_bytes()))"
+$PUBLIC_KEY
+```
+
+</Tab>
+</Tabs>
+
+The public key is 43 characters of unpadded base64url. Keep `agent.seed` private: anyone holding it can sign as this agent.
+
+</Step>
+<Step>
+
+### Register the agent
+
+<Tabs items={['Bash', 'PowerShell']}>
+<Tab value="Bash">
+
+```bash
+AGENT=$(curl -s http://127.0.0.1:8080/api/v1/agents \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d "{\"name\":\"quickstart-agent\",\"framework\":\"python\",\"public_key\":\"$PUBLIC_KEY\"}")
+echo "$AGENT"
+AGENT_ID=$(echo "$AGENT" | python -c "import json,sys; print(json.load(sys.stdin)['id'])")
+ORGANIZATION_ID=$(echo "$AGENT" | python -c "import json,sys; print(json.load(sys.stdin)['organization_id'])")
+```
+
+</Tab>
+<Tab value="PowerShell">
+
+```powershell
+$agent = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/api/v1/agents `
+  -Headers @{ Authorization = "Bearer $TOKEN" } -ContentType "application/json" `
+  -Body (@{ name = "quickstart-agent"; framework = "python"; public_key = $PUBLIC_KEY } | ConvertTo-Json)
+$AGENT_ID = $agent.id
+$ORGANIZATION_ID = $agent.organization_id
+```
+
+</Tab>
+</Tabs>
+
+The response is the agent record with `status: "active"` and `credential_status: "active"`. Registration appends an `agent.registered` event to the audit chain.
+
+</Step>
+<Step>
+
+### Allow one action
+
+With no policy, every action is denied. Create an organization policy that allows `sample.echo`, the built-in adapter with no external side effect:
+
+<Tabs items={['Bash', 'PowerShell']}>
+<Tab value="Bash">
+
+```bash
+curl -s http://127.0.0.1:8080/api/v1/policies \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "default",
+    "scope": "organization",
+    "document": {
+      "permissions": {
+        "allowed": ["sample.echo"],
+        "denied": [],
+        "approval_required": []
+      }
+    }
+  }'
+```
+
+</Tab>
+<Tab value="PowerShell">
+
+```powershell
+$policy = @{
+  name     = "default"
+  scope    = "organization"
+  document = @{ permissions = @{ allowed = @("sample.echo"); denied = @(); approval_required = @() } }
+} | ConvertTo-Json -Depth 5
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/api/v1/policies `
+  -Headers @{ Authorization = "Bearer $TOKEN" } -ContentType "application/json" -Body $policy
+```
+
+</Tab>
+</Tabs>
+
+The policy and its first immutable version are active immediately. An organization has at most one active organization policy; change it later with `PUT /api/v1/policies/{policyId}`.
+
+</Step>
+<Step>
+
+### Send a signed tool call
+
+The sample agent uses the Python SDK to authorize `sample.echo` and, with `--execute`, to run it:
+
+<Tabs items={['Bash', 'PowerShell']}>
+<Tab value="Bash">
+
+```bash
+python examples/sample-agent/agent.py \
+  --seed-file agent.seed \
+  --agent-id "$AGENT_ID" \
+  --organization-id "$ORGANIZATION_ID" \
+  --execute
+```
+
+</Tab>
+<Tab value="PowerShell">
+
+```powershell
+python examples/sample-agent/agent.py `
+  --seed-file agent.seed `
+  --agent-id $AGENT_ID `
+  --organization-id $ORGANIZATION_ID `
+  --execute
+```
+
+</Tab>
+</Tabs>
+
+You should see an `allow` decision with `matched_rule` `allowed:sample.echo`, followed by the adapter result:
+
+```json
+{
+  "decision_id": "…",
+  "outcome": "allow",
+  "adapter": "sample.echo",
+  "result": {
+    "adapter": "sample.echo",
+    "label": "sample adapter with no external side effect",
+    "operation": "sample.echo",
+    "resource": "demo"
+  }
+}
+```
+
+Try `--operation files.delete` to see the default deny: the gateway returns HTTP 403 with `reason: "default deny"`, and the script stops before execute.
+
+</Step>
+<Step>
+
+### Open the console
+
+Visit [http://127.0.0.1:3000](http://127.0.0.1:3000) and sign in as the owner. The overview streams the `authorization.decided` and `tool.executed` events you just produced, and the Audit section lists their hash-chain links.
+
+</Step>
+</Steps>
+
+## What just happened
+
+<RequestLifecycle />
+
+## Next steps
+
+<Cards>
+  <Card title="Require approval" href="/docs/fundamentals/human-approvals">
+    Move an action to `approval_required` and approve it from the console.
+  </Card>
+  <Card title="Call a real API" href="/docs/integrations/custom-tools">
+    Enable the `http.request` adapter with an allow-listed host.
+  </Card>
+  <Card title="Connect a framework" href="/docs/integrations">
+    Use LangGraph, LangChain, CrewAI, or MCP.
+  </Card>
+  <Card title="Add monitoring" href="/docs/operations/monitoring">
+    Start Prometheus and Grafana with the `observability` profile.
+  </Card>
+</Cards>
+
+## Clean up
+
+```bash
+docker compose --profile app down        # keep data
+docker compose --profile app down -v     # also delete volumes and all local data
+```

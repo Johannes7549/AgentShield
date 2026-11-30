@@ -1,0 +1,168 @@
+---
+title: Installation
+description: Install the AgentShield services, the Python and TypeScript SDKs, and the framework integrations.
+icon: Download
+---
+
+AgentShield has two halves: the **services** you run (gateway, control plane, dashboard, intelligence engine, event relay) and the **clients** your agents use (SDKs and framework integrations). This page covers both.
+
+## Requirements
+
+| Tool | Version | Needed for |
+| --- | --- | --- |
+| Docker with Compose v2 | Current | Data services, and the full stack in containers |
+| Go | 1.23 or newer | Running the gateway and event relay from source |
+| Node.js | 22 or newer (`.nvmrc`) | Control plane, dashboard, TypeScript SDK |
+| Python | 3.11 or newer | Intelligence engine, Python SDK, integrations |
+| kubectl | With built-in Kustomize | Kubernetes deployment |
+
+## Services
+
+<Tabs items={['Containers', 'From source', 'Released images']}>
+<Tab value="Containers">
+
+The fastest path. Every image runs as a non-root user on a read-only filesystem with all capabilities dropped.
+
+```bash
+docker compose --profile app up -d --build
+docker compose --profile app run --rm control-plane node apps/control-plane/dist/bootstrap.js
+```
+
+`docker compose up -d` without a profile starts only PostgreSQL, Redis, NATS, MinIO, and Mailpit, for running the applications from source. See [Docker Compose](/docs/self-hosting/docker-compose).
+
+</Tab>
+<Tab value="From source">
+
+Start the data services, then each process in its own terminal:
+
+```bash
+docker compose up -d
+npm install
+
+# Control plane on 127.0.0.1:8080
+npm run build --workspace @agentshield/control-plane
+DATABASE_URL=postgres://agentshield:agentshield@127.0.0.1:5432/agentshield?sslmode=disable \
+  npm start --workspace @agentshield/control-plane
+
+# Gateway on 127.0.0.1:8081
+DATABASE_URL=postgres://agentshield:agentshield@127.0.0.1:5432/agentshield?sslmode=disable \
+REDIS_URL=redis://127.0.0.1:6379/0 \
+  go run ./runtime/gateway/cmd/gateway
+
+# Intelligence engine on 127.0.0.1:8082
+PYTHONPATH=apps/intelligence-engine python -m agentshield_intelligence
+
+# Dashboard on 127.0.0.1:3000
+npm run dev --workspace @agentshield/dashboard
+```
+
+The full walkthrough, including the event relay and bootstrap, is in [Local setup](/docs/contributing/local-setup).
+
+</Tab>
+<Tab value="Released images">
+
+Pushing a `v*.*.*` tag publishes signed, multi-architecture images to `ghcr.io/<owner>/agentshield-<service>`. Verify a signature before deploying:
+
+```bash
+cosign verify ghcr.io/johannes7549/agentshield-gateway@sha256:<digest> \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github.com/Johannes7549/AgentShield/\.github/workflows/release\.yml@refs/tags/v'
+```
+
+See [Kubernetes](/docs/self-hosting/kubernetes) for manifests.
+
+</Tab>
+</Tabs>
+
+## Python SDK
+
+The Python SDK lives in `sdk/python` as the `agentshield-sdk` distribution. Its only dependency is `cryptography`.
+
+```bash
+python -m pip install ./sdk/python
+```
+
+```python
+from agentshield_sdk import Client, public_key
+```
+
+Alternatively, put the source directory on `PYTHONPATH`, which is how the repository's own tests and examples run:
+
+```bash
+python -m pip install "cryptography>=43,<47"
+export PYTHONPATH=sdk/python
+```
+
+## Framework integrations
+
+The integrations are import packages next to the SDK. Add the SDK and the integration directory to `PYTHONPATH`, and install the framework itself:
+
+| Integration | Package directory | Framework requirement |
+| --- | --- | --- |
+| LangGraph node | `integrations/langgraph` | LangGraph state with `messages` |
+| LangChain tools | `integrations/langchain` | `langchain-core` 0.3 or newer |
+| CrewAI tools | `integrations/crewai` | `crewai` 0.100 or newer |
+| MCP server | `integrations/mcp` | None. Speaks MCP over stdio |
+
+<Tabs items={['Bash', 'PowerShell']}>
+<Tab value="Bash">
+
+```bash
+export PYTHONPATH="sdk/python:integrations/langchain"
+python -m pip install "langchain-core>=0.3"
+```
+
+</Tab>
+<Tab value="PowerShell">
+
+```powershell
+$env:PYTHONPATH = "sdk/python;integrations/langchain"
+python -m pip install "langchain-core>=0.3"
+```
+
+</Tab>
+</Tabs>
+
+## TypeScript SDK
+
+The TypeScript SDK in `sdk/typescript` uses only `node:crypto` and the global `fetch`. It has no runtime dependencies and is distributed as source. Copy `sdk/typescript/src` (without the `*.test.ts` files) into your project, then map the package name with a TypeScript path alias:
+
+```json title="tsconfig.json"
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "paths": {
+      "@agentshield/sdk": ["./vendor/agentshield-sdk/index.ts"]
+    }
+  }
+}
+```
+
+```ts
+import { Client } from "@agentshield/sdk";
+```
+
+Run it with a runtime that honors `paths`, such as `tsx`, or through your bundler. Inside this repository, the SDK is type-checked with TypeScript 5.9 and `@types/node` 22.
+
+<Callout title="Node.js 22 or newer">
+  The client relies on the global `fetch` and on Ed25519 support in `node:crypto`. Both are available in every supported Node.js release.
+</Callout>
+
+## Verify the installation
+
+```bash
+curl -s http://127.0.0.1:8081/health/ready    # gateway: PostgreSQL and Redis answer
+curl -s http://127.0.0.1:8080/health/ready    # control plane: PostgreSQL answers
+curl -s http://127.0.0.1:8082/health/ready    # intelligence: ruleset loaded
+curl -s http://127.0.0.1:8083/health/ready    # event relay: database, NATS, outbox age
+```
+
+Each returns HTTP 200 when ready and 503 otherwise. A gateway whose readiness is 503 does not return `allow`.
+
+<Cards>
+  <Card title="Quickstart" href="/docs/quickstart" />
+  <Card title="Environment variables" href="/docs/self-hosting/environment-variables" />
+</Cards>

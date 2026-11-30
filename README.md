@@ -10,6 +10,7 @@ The control plane and gateway answer liveness. Readiness is 200 only when their 
 apps/control-plane          NestJS management API
 apps/dashboard              Next.js operations console
 apps/intelligence-engine    Python content analysis: prompt injection and secret leaks
+apps/docs                   Documentation site (Next.js + Fumadocs). Standalone, not a workspace
 runtime/gateway             Go enforcement process and tool adapters
 runtime/policy-engine       Deterministic allow, deny, and require_approval
 runtime/identity            Ed25519 request signatures

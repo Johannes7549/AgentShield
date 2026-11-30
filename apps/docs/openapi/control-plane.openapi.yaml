@@ -1,0 +1,1687 @@
+openapi: "3.1.0"
+info:
+  title: AgentShield Control Plane API
+  version: "0.1.0"
+  description: |
+    Contract for the NestJS control plane. `/health/live` and `/health/ready`
+    are implemented. Ready returns 200 when PostgreSQL answers and 503 when it
+    does not. Human sessions, agent registration, and policy versions are
+    implemented. Revocation, suspension, rotation, and approval decisions are
+    implemented. `POST /api/v1/approvals` stays closed. Incident listing is
+    implemented for owner, admin, and auditor. Event and audit reads are
+    implemented. Audit head export is implemented. Chaos experiments run the
+    catalog harness.
+
+    Human callers authenticate with a bearer session. Agent signatures are
+    rejected on these routes. Organization scope comes from the authenticated
+    membership, not from a client-supplied organization id. There is no public
+    registration route. The first user is created by the bootstrap command.
+servers:
+  - url: http://127.0.0.1:8080
+    description: Local control plane
+tags:
+  - name: Health
+  - name: Sessions
+  - name: Agents
+  - name: Policies
+  - name: Approvals
+  - name: Audit
+  - name: Chaos
+paths:
+  /health/live:
+    get:
+      tags: [Health]
+      operationId: getControlPlaneLive
+      summary: Process liveness
+      description: Implemented. This reports the process, not that every management route exists.
+      responses:
+        "200":
+          description: Process is running
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthLive"
+  /health/ready:
+    get:
+      tags: [Health]
+      operationId: getControlPlaneReady
+      summary: Readiness
+      description: Implemented. Returns 200 when PostgreSQL answers, otherwise 503.
+      responses:
+        "200":
+          description: Database answered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthReady"
+        "503":
+          description: Process is up and the database is not available
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthReady"
+  /api/v1/sessions:
+    post:
+      tags: [Sessions]
+      operationId: createSession
+      summary: Create a human session
+      description: |
+        Implemented. Checks the email and password of a bootstrapped user.
+        There is no public registration route. The token is returned once and
+        only its SHA-256 is stored. Agent signature headers are rejected.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SessionCreate"
+      responses:
+        "201":
+          description: Session token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/sessions/current:
+    get:
+      tags: [Sessions]
+      operationId: getCurrentSession
+      summary: The caller's user, organization, role, and session expiry
+      security:
+        - humanSession: []
+      responses:
+        "200":
+          description: Current session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentSession"
+        "401":
+          $ref: "#/components/responses/Error"
+    delete:
+      tags: [Sessions]
+      operationId: revokeCurrentSession
+      summary: End the session that made this request
+      security:
+        - humanSession: []
+      responses:
+        "204":
+          description: Session ended. The token is refused from now on.
+  /api/v1/sessions/current/password:
+    post:
+      tags: [Sessions]
+      operationId: changeOwnPassword
+      summary: Change the caller's password and end their other sessions
+      security:
+        - humanSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [current_password, new_password]
+              properties:
+                current_password:
+                  type: string
+                new_password:
+                  type: string
+                  minLength: 12
+                  maxLength: 128
+      responses:
+        "204":
+          description: Password changed. The calling session stays valid.
+        "403":
+          description: The current password is wrong
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+  /api/v1/members:
+    get:
+      tags: [Members]
+      operationId: listMembers
+      summary: List the organization's members
+      description: Implemented for owner and admin.
+      security:
+        - humanSession: []
+      responses:
+        "200":
+          description: Members
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Member"
+    post:
+      tags: [Members]
+      operationId: addMember
+      summary: Add a user with a generated temporary password
+      description: |
+        Implemented for owner and admin. Only an owner can grant owner.
+        temporary_password is returned once and only its Argon2id hash is stored.
+      security:
+        - humanSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, display_name, role]
+              properties:
+                email:
+                  type: string
+                  format: email
+                display_name:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                role:
+                  $ref: "#/components/schemas/Role"
+      responses:
+        "201":
+          description: Member added
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Member"
+                  - type: object
+                    required: [temporary_password]
+                    properties:
+                      temporary_password:
+                        type: string
+        "409":
+          description: A user with this email exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+  /api/v1/members/{userId}:
+    patch:
+      tags: [Members]
+      operationId: changeMember
+      summary: Change a member's role or status
+      description: |
+        Implemented for owner and admin. Nobody changes their own role or status.
+        Only an owner grants owner or changes an owner. The organization keeps an
+        active owner. Disabling a user ends their sessions.
+      security:
+        - humanSession: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                role:
+                  $ref: "#/components/schemas/Role"
+                status:
+                  type: string
+                  enum: [active, disabled]
+      responses:
+        "200":
+          description: Updated member
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        "403":
+          description: The change is not allowed for this caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+  /api/v1/members/{userId}/invitation:
+    post:
+      tags: [Members]
+      operationId: resendInvitation
+      summary: Email a new invitation and close the previous link
+      description: Implemented for owner and admin when SMTP_URL is set. 409 when mail is not configured or the member has no open invitation.
+      security:
+        - humanSession: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "201":
+          description: Invitation sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        "409":
+          $ref: "#/components/responses/Error"
+        "502":
+          description: The mail server refused or did not answer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+  /api/v1/invitations/lookup:
+    post:
+      tags: [Invitations]
+      operationId: lookupInvitation
+      summary: Who an open invitation is for
+      description: Public. The token is sent in the body, never the URL. Unknown, used, and expired tokens all return 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvitationToken"
+      responses:
+        "200":
+          description: Open invitation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [email, display_name, organization_name, expires_at]
+                properties:
+                  email:
+                    type: string
+                  display_name:
+                    type: string
+                  organization_name:
+                    type: string
+                  expires_at:
+                    type: string
+                    format: date-time
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/invitations/accept:
+    post:
+      tags: [Invitations]
+      operationId: acceptInvitation
+      summary: Choose a password and close the invitation
+      description: Public. Works once. The invitee then signs in with POST /api/v1/sessions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/InvitationToken"
+                - type: object
+                  required: [password]
+                  properties:
+                    password:
+                      type: string
+                      minLength: 12
+                      maxLength: 128
+      responses:
+        "204":
+          description: Password set. The link no longer works.
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/alerts:
+    get:
+      tags: [Alerts]
+      operationId: listAlerts
+      summary: Content analysis alerts, newest first
+      description: Implemented for owner, admin, and auditor. Alerts are advice about calls that already ran.
+      security:
+        - humanSession: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, acknowledged, resolved]
+      responses:
+        "200":
+          description: Alerts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Alert"
+  /api/v1/alerts/{alertId}:
+    patch:
+      tags: [Alerts]
+      operationId: changeAlert
+      summary: Acknowledge or resolve an alert
+      description: Implemented for owner and admin. Forward only. Appends alert.acknowledged or alert.resolved. No decision changes.
+      security:
+        - humanSession: []
+      parameters:
+        - name: alertId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [acknowledged, resolved]
+      responses:
+        "200":
+          description: Updated alert
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Alert"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/evidence:
+    get:
+      tags: [Evidence]
+      operationId: listEvidence
+      summary: Evidence bundles the event relay stored
+      description: Implemented for owner, admin, and auditor. Newest first, at most 200.
+      security:
+        - humanSession: []
+      parameters:
+        - name: execution_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Evidence records
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/EvidenceRecord"
+  /api/v1/evidence/{evidenceId}:
+    get:
+      tags: [Evidence]
+      operationId: readEvidence
+      summary: Read one bundle after checking its SHA-256
+      description: |
+        Implemented for owner, admin, and auditor. 409 evidence_integrity_failed when the
+        stored object no longer matches its recorded hash. Every read appends
+        evidence.viewed or evidence.integrity_failed. 503 when storage is not configured.
+      security:
+        - humanSession: []
+      parameters:
+        - name: evidenceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Verified bundle
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [record, bundle]
+                properties:
+                  record:
+                    $ref: "#/components/schemas/EvidenceRecord"
+                  bundle:
+                    type: object
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/metrics/reliability:
+    get:
+      tags: [Metrics]
+      operationId: getReliability
+      summary: Tool reliability over the last N minutes
+      description: Implemented for owner, admin, auditor, and operator. Built from per-minute rows the event relay computes.
+      security:
+        - humanSession: []
+      parameters:
+        - name: minutes
+          in: query
+          schema:
+            type: integer
+            minimum: 5
+            maximum: 10080
+            default: 60
+      responses:
+        "200":
+          description: Summary per tool and calls per minute
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [window_minutes, computed_until, tools, series]
+                properties:
+                  window_minutes:
+                    type: integer
+                  computed_until:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  tools:
+                    type: array
+                    items:
+                      type: object
+                      required: [tool_name, completed, failed, failures, success_rate, latency_ms_avg, latency_ms_max]
+                      properties:
+                        tool_name:
+                          type: string
+                        completed:
+                          type: integer
+                        failed:
+                          type: integer
+                        failures:
+                          type: object
+                          additionalProperties:
+                            type: integer
+                        success_rate:
+                          type: number
+                          nullable: true
+                        latency_ms_avg:
+                          type: number
+                          nullable: true
+                        latency_ms_max:
+                          type: number
+                          nullable: true
+                  series:
+                    type: array
+                    items:
+                      type: object
+                      required: [minute, completed, failed]
+                      properties:
+                        minute:
+                          type: string
+                          format: date-time
+                        completed:
+                          type: integer
+                        failed:
+                          type: integer
+  /api/v1/agents:
+    get:
+      tags: [Agents]
+      operationId: listAgents
+      summary: List agents in the caller's organization
+      description: Implemented. The organization comes from the session.
+      security:
+        - humanSession: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Agent page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentPage"
+        "401":
+          $ref: "#/components/responses/Error"
+    post:
+      tags: [Agents]
+      operationId: registerAgent
+      summary: Register an agent public key
+      description: |
+        Implemented. Stores the raw Ed25519 public key. Secret key fields are
+        rejected. The caller must be an owner, admin, or operator.
+      security:
+        - humanSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentCreate"
+      responses:
+        "201":
+          description: Registered agent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+  /api/v1/agents/{agentId}:
+    get:
+      tags: [Agents]
+      operationId: getAgent
+      summary: Get one agent
+      description: Implemented. Returns 404 when the agent is outside the caller's organization.
+      security:
+        - humanSession: []
+      parameters:
+        - $ref: "#/components/parameters/AgentId"
+      responses:
+        "200":
+          description: Agent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/agents/{agentId}/revoke:
+    post:
+      tags: [Agents]
+      operationId: revokeAgent
+      summary: Revoke an agent and its active credentials
+      description: Implemented. Revocation is permanent for the agent and its credential records.
+      security:
+        - humanSession: []
+      parameters:
+        - $ref: "#/components/parameters/AgentId"
+      responses:
+        "200":
+          description: Revoked agent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/agents/{agentId}/suspend:
+    post:
+      tags: [Agents]
+      operationId: suspendAgent
+      summary: Suspend an agent without retiring its key
+      description: Implemented. The key stays active and the agent cannot call the gateway until a later phase resumes it.
+      security:
+        - humanSession: []
+      parameters:
+        - $ref: "#/components/parameters/AgentId"
+      responses:
+        "200":
+          description: Suspended agent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+  /api/v1/agents/{agentId}/resume:
+    post:
+      tags: [Agents]
+      operationId: resumeAgent
+      summary: Let a suspended agent call again
+      description: Implemented for owner and admin. A revoked agent stays revoked and returns 409.
+      security:
+        - humanSession: []
+      parameters:
+        - $ref: "#/components/parameters/AgentId"
+      responses:
+        "200":
+          description: Agent is active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+        "409":
+          description: The agent is revoked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+  /api/v1/agents/{agentId}/credentials/rotate:
+    post:
+      tags: [Agents]
+      operationId: rotateAgentCredential
+      summary: Add a new public key and mark the previous key rotated
+      description: Implemented. The server stores the public key only and marks the previous active key rotated.
+      security:
+        - humanSession: []
+      parameters:
+        - $ref: "#/components/parameters/AgentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CredentialRotate"
+      responses:
+        "201":
+          description: New credential metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Credential"
+  /api/v1/policies:
+    get:
+      tags: [Policies]
+      operationId: listPolicies
+      summary: List policies in the caller's organization
+      description: Implemented. Evaluation does not read this list. It reads policy_versions.
+      security:
+        - humanSession: []
+      responses:
+        "200":
+          description: Policy page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PolicyPage"
+    post:
+      tags: [Policies]
+      operationId: createPolicy
+      summary: Create a policy and its first immutable version
+      description: Implemented. Inserts an immutable version. A second active policy for the same organization or agent is a conflict.
+      security:
+        - humanSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PolicyCreate"
+      responses:
+        "201":
+          description: Created policy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Policy"
+  /api/v1/policies/{policyId}:
+    get:
+      tags: [Policies]
+      operationId: getPolicy
+      summary: Read one policy and the document of its current version
+      description: Implemented for any member of the organization.
+      security:
+        - humanSession: []
+      parameters:
+        - $ref: "#/components/parameters/PolicyId"
+      responses:
+        "200":
+          description: Policy and current document
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Policy"
+                  - type: object
+                    required: [document]
+                    properties:
+                      document:
+                        $ref: "../schemas/policy.schema.json"
+        "404":
+          $ref: "#/components/responses/Error"
+    put:
+      tags: [Policies]
+      operationId: replacePolicy
+      summary: Append a new policy version and move the current pointer
+      description: Implemented. Appends a version and moves the current pointer. Existing version rows are not edited.
+      security:
+        - humanSession: []
+      parameters:
+        - $ref: "#/components/parameters/PolicyId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PolicyReplace"
+      responses:
+        "200":
+          description: Updated policy pointer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Policy"
+  /api/v1/approvals:
+    get:
+      tags: [Approvals]
+      operationId: listApprovals
+      summary: List approval requests
+      description: Implemented for owner, admin, and approver. Agents cannot call this route.
+      security:
+        - humanSession: []
+      responses:
+        "200":
+          description: Approval page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalPage"
+    post:
+      tags: [Approvals]
+      operationId: createApproval
+      summary: Record an approval request for an existing authorization decision
+      description: |
+        Not implemented. Reserved for the gateway service identity.
+        Agent credentials and the agent that initiated the action are rejected.
+      security:
+        - humanSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovalCreate"
+      responses:
+        "201":
+          description: Pending approval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Approval"
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/approvals/{approvalId}/approve:
+    post:
+      tags: [Approvals]
+      operationId: approveRequest
+      summary: Approve the exact bound payload
+      description: |
+        Implemented. The caller must be a human approver, admin, or owner
+        in the same organization. The same user id cannot approve an agent
+        with that id. The approval binds to payload_hash and expires.
+      security:
+        - humanSession: []
+      parameters:
+        - $ref: "#/components/parameters/ApprovalId"
+      responses:
+        "200":
+          description: Approved, not yet consumed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Approval"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/approvals/{approvalId}/reject:
+    post:
+      tags: [Approvals]
+      operationId: rejectRequest
+      summary: Reject an approval request
+      description: Implemented. A rejected approval cannot be replayed.
+      security:
+        - humanSession: []
+      parameters:
+        - $ref: "#/components/parameters/ApprovalId"
+      responses:
+        "200":
+          description: Rejected approval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Approval"
+  /api/v1/events:
+    get:
+      tags: [Audit]
+      operationId: listEvents
+      summary: List redacted security events
+      description: Implemented. Owner, admin, auditor, and operator can list redacted events for their organization.
+      security:
+        - humanSession: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Event page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventPage"
+  /api/v1/incidents:
+    get:
+      tags: [Audit]
+      operationId: listIncidents
+      summary: List security incidents
+      description: Implemented. Owner, admin, and auditor sessions can list incidents for their organization.
+      security:
+        - humanSession: []
+      responses:
+        "200":
+          description: Incident page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentPage"
+  /api/v1/audit:
+    get:
+      tags: [Audit]
+      operationId: listAuditLinks
+      summary: List hash-chain links for the caller's organization
+      description: Implemented. Owner, admin, and auditor can list links. Operator cannot.
+      security:
+        - humanSession: []
+      responses:
+        "200":
+          description: Audit page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditPage"
+  /api/v1/audit/exports:
+    get:
+      tags: [Audit]
+      operationId: listAuditHeadExports
+      summary: List exported audit head copies
+      description: Implemented. Owner, admin, and auditor can list exports for their organization.
+      security:
+        - humanSession: []
+      responses:
+        "200":
+          description: Export page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditExportPage"
+    post:
+      tags: [Audit]
+      operationId: exportAuditHead
+      summary: Export the current audit head hash
+      description: Implemented. Stores an external copy of the current organization head hash.
+      security:
+        - humanSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuditExportCreate"
+      responses:
+        "201":
+          description: Stored export
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditExport"
+  /api/v1/chaos/scenarios:
+    get:
+      tags: [Chaos]
+      operationId: listChaosScenarios
+      summary: List the chaos scenario catalog
+      description: Implemented for owner and admin. Disabled scenarios are listed and cannot be started.
+      security:
+        - humanSession: []
+      responses:
+        "200":
+          description: Catalog
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ChaosScenario"
+  /api/v1/chaos/experiments:
+    get:
+      tags: [Chaos]
+      operationId: listChaosExperiments
+      summary: List the 50 most recent experiments
+      description: Implemented for owner and admin. Newest first.
+      security:
+        - humanSession: []
+      responses:
+        "200":
+          description: Recent experiments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ChaosExperiment"
+    post:
+      tags: [Chaos]
+      operationId: createChaosExperiment
+      summary: Start a chaos experiment
+      description: |
+        Implemented for owner and admin. Runs one enabled catalog scenario.
+        A missing observation is stored as failed. The response is the stored
+        result, and status passed is returned only when the harness observed
+        the defensive behavior.
+      security:
+        - humanSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChaosCreate"
+      responses:
+        "201":
+          description: Experiment finished. passed means the defensive behavior was observed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChaosExperiment"
+        "409":
+          description: The scenario is disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+  /api/v1/chaos/experiments/{experimentId}:
+    get:
+      tags: [Chaos]
+      operationId: getChaosExperiment
+      summary: Read one chaos experiment
+      description: Implemented for owner and admin. Returns the stored result for the caller's organization.
+      security:
+        - humanSession: []
+      parameters:
+        - $ref: "#/components/parameters/ExperimentId"
+      responses:
+        "200":
+          description: Stored experiment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChaosExperiment"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  securitySchemes:
+    humanSession:
+      type: http
+      scheme: bearer
+      description: Bearer session from POST /api/v1/sessions. Agent signatures are rejected.
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+    AgentId:
+      name: agentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PolicyId:
+      name: policyId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ApprovalId:
+      name: approvalId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ExperimentId:
+      name: experimentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorBody"
+  schemas:
+    CurrentSession:
+      type: object
+      required: [user_id, email, display_name, organization_id, role, expires_at]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        display_name:
+          type: string
+        organization_id:
+          type: string
+          format: uuid
+        role:
+          $ref: "#/components/schemas/Role"
+        expires_at:
+          type: string
+          format: date-time
+        must_change_password:
+          type: boolean
+          description: The session can only read itself, sign out, and change the password until this is false.
+    Role:
+      type: string
+      enum: [owner, admin, operator, auditor, approver]
+    EvidenceRecord:
+      type: object
+      required: [id, event_id, execution_id, event_type, sha256, size_bytes, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        event_id:
+          type: string
+          format: uuid
+        execution_id:
+          type: string
+          format: uuid
+          nullable: true
+        event_type:
+          type: string
+        sha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        size_bytes:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+    Alert:
+      type: object
+      required: [id, rule_id, severity, summary, status, evidence, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        agent_id:
+          type: string
+          format: uuid
+          nullable: true
+        rule_id:
+          type: string
+        severity:
+          type: string
+          enum: [low, medium, high, critical]
+        summary:
+          type: string
+        status:
+          type: string
+          enum: [open, acknowledged, resolved]
+        evidence:
+          type: object
+          description: decision_id, execution_id, tool_name, operation, resource, ruleset, sources, paths, and for injection rules an excerpt.
+        created_at:
+          type: string
+          format: date-time
+    InvitationToken:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{43}$"
+    Member:
+      type: object
+      required: [user_id, email, display_name, role, status, joined_at, invitation_pending, must_change_password]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        display_name:
+          type: string
+        role:
+          $ref: "#/components/schemas/Role"
+        status:
+          type: string
+          enum: [active, disabled]
+        joined_at:
+          type: string
+          format: date-time
+        invitation_pending:
+          type: boolean
+        must_change_password:
+          type: boolean
+    ErrorBody:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, request_id]
+          properties:
+            code:
+              type: string
+              enum:
+                - unauthenticated
+                - forbidden
+                - validation_failed
+                - not_found
+                - conflict
+                - rate_limited
+                - approval_required
+                - approval_expired
+                - not_implemented
+                - internal_error
+            message:
+              type: string
+              description: Safe for clients. No stack traces, SQL, or secret values.
+            request_id:
+              type: string
+              format: uuid
+            details:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [field, issue]
+                properties:
+                  field:
+                    type: string
+                  issue:
+                    type: string
+    HealthLive:
+      type: object
+      required: [status, service, checks]
+      properties:
+        status:
+          const: ok
+        service:
+          const: control-plane
+        version:
+          type: string
+        environment:
+          type: string
+        checks:
+          type: object
+          required: [process, api]
+          properties:
+            process:
+              const: ok
+            api:
+              const: ok
+    HealthReady:
+      type: object
+      required: [status, service, reason, checks]
+      properties:
+        status:
+          type: string
+          enum: [ok, not_ready]
+        service:
+          const: control-plane
+        reason:
+          type: string
+        checks:
+          type: object
+          properties:
+            api:
+              const: ok
+    SessionCreate:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 12
+          maxLength: 128
+    Session:
+      type: object
+      additionalProperties: false
+      required: [token, token_type, expires_at, organization_id]
+      properties:
+        token:
+          type: string
+        token_type:
+          const: bearer
+        expires_at:
+          type: string
+          format: date-time
+        organization_id:
+          type: string
+          format: uuid
+    AgentCreate:
+      type: object
+      additionalProperties: false
+      required: [name, framework, public_key]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        framework:
+          type: string
+          enum: [langchain, langgraph, crewai, openai_agents, python, typescript, mcp, custom]
+        public_key:
+          type: string
+          description: Unpadded base64url of the raw 32-byte Ed25519 public key.
+          pattern: "^[A-Za-z0-9_-]{43}$"
+    CredentialRotate:
+      type: object
+      additionalProperties: false
+      required: [public_key]
+      properties:
+        public_key:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{43}$"
+    Agent:
+      type: object
+      required: [id, organization_id, name, framework, status, credential_status, registered_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        framework:
+          type: string
+        status:
+          type: string
+          enum: [active, suspended, revoked]
+        credential_status:
+          type: string
+          enum: [active, rotated, revoked, none]
+        registered_at:
+          type: string
+          format: date-time
+        last_activity_at:
+          type: string
+          format: date-time
+          nullable: true
+    AgentPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Agent"
+        next_cursor:
+          type: string
+          nullable: true
+    Credential:
+      type: object
+      required: [id, agent_id, algorithm, fingerprint, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        agent_id:
+          type: string
+          format: uuid
+        algorithm:
+          const: ed25519
+        fingerprint:
+          type: string
+          description: Lowercase SHA-256 hex of the raw public key.
+          pattern: "^[0-9a-f]{64}$"
+        status:
+          type: string
+          enum: [active, rotated, revoked]
+    PolicyDocument:
+      type: object
+      additionalProperties: false
+      required: [permissions]
+      properties:
+        agent:
+          type: object
+          additionalProperties: false
+          properties:
+            id:
+              type: string
+        permissions:
+          type: object
+          additionalProperties: false
+          required: [allowed, denied, approval_required]
+          properties:
+            allowed:
+              type: array
+              items:
+                type: string
+            denied:
+              type: array
+              items:
+                type: string
+            approval_required:
+              type: array
+              items:
+                type: string
+    PolicyCreate:
+      type: object
+      additionalProperties: false
+      required: [name, scope, document]
+      properties:
+        name:
+          type: string
+        scope:
+          type: string
+          enum: [organization, agent]
+        agent_id:
+          type: string
+          format: uuid
+        document:
+          $ref: "#/components/schemas/PolicyDocument"
+    PolicyReplace:
+      type: object
+      additionalProperties: false
+      required: [document]
+      properties:
+        document:
+          $ref: "#/components/schemas/PolicyDocument"
+    Policy:
+      type: object
+      required: [id, organization_id, name, scope, status, current_version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        scope:
+          type: string
+          enum: [organization, agent]
+        agent_id:
+          type: string
+          format: uuid
+          nullable: true
+        status:
+          type: string
+          enum: [draft, active, archived]
+        current_version:
+          type: integer
+          minimum: 1
+    PolicyPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Policy"
+    ApprovalCreate:
+      type: object
+      additionalProperties: false
+      required: [authorization_decision_id, payload_hash, expires_at]
+      properties:
+        authorization_decision_id:
+          type: string
+          format: uuid
+        payload_hash:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        expires_at:
+          type: string
+          format: date-time
+    Approval:
+      type: object
+      required: [id, organization_id, agent_id, status, payload_hash, expires_at, created_at, request, reason]
+      properties:
+        id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+        agent_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending, approved, rejected, expired, consumed]
+        payload_hash:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          nullable: true
+          description: The policy reason that required approval.
+        request:
+          type: object
+          nullable: true
+          description: The request waiting for a decision. Arguments are the stored redacted copy.
+          required: [tool_name, operation, resource, arguments, requested_at]
+          properties:
+            tool_name:
+              type: string
+            operation:
+              type: string
+            resource:
+              type: string
+            arguments:
+              type: object
+            requested_at:
+              type: string
+              format: date-time
+    ApprovalPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Approval"
+    SecurityEvent:
+      type: object
+      required: [id, organization_id, event_type, occurred_at, payload_redacted]
+      properties:
+        id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+        agent_id:
+          type: string
+          format: uuid
+          nullable: true
+        execution_id:
+          type: string
+          format: uuid
+          nullable: true
+        event_type:
+          type: string
+        occurred_at:
+          type: string
+          format: date-time
+        payload_redacted:
+          type: object
+          additionalProperties: true
+    EventPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SecurityEvent"
+    Incident:
+      type: object
+      required: [id, severity, status, title, detection_reason]
+      properties:
+        id:
+          type: string
+          format: uuid
+        severity:
+          type: string
+          enum: [low, medium, high, critical]
+        status:
+          type: string
+          enum: [open, investigating, resolved, false_positive]
+        title:
+          type: string
+        detection_reason:
+          type: string
+    IncidentPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Incident"
+    AuditLink:
+      type: object
+      required: [sequence, event_id, prev_hash, event_hash]
+      properties:
+        sequence:
+          type: integer
+          minimum: 1
+        event_id:
+          type: string
+          format: uuid
+        prev_hash:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        event_hash:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+    AuditPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditLink"
+    AuditExportCreate:
+      type: object
+      additionalProperties: false
+      required: [destination]
+      properties:
+        destination:
+          type: string
+          minLength: 1
+          maxLength: 256
+    AuditExport:
+      type: object
+      additionalProperties: false
+      required: [id, sequence, head_hash, exported_at, destination]
+      properties:
+        id:
+          type: string
+          format: uuid
+        sequence:
+          type: integer
+          minimum: 0
+        head_hash:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        exported_at:
+          type: string
+          format: date-time
+        destination:
+          type: string
+    AuditExportPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditExport"
+    ChaosExperiment:
+      type: object
+      additionalProperties: false
+      required: [id, scenario_id, agent_id, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        scenario_id:
+          type: string
+        agent_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending, running, passed, failed, error]
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+        actual_result:
+          type: object
+          additionalProperties: false
+          required: [reason]
+          properties:
+            reason:
+              type: string
+    ChaosScenario:
+      type: object
+      additionalProperties: false
+      required: [id, description, expected_behavior, enabled]
+      properties:
+        id:
+          type: string
+        description:
+          type: string
+        expected_behavior:
+          type: string
+        enabled:
+          type: boolean
+    ChaosCreate:
+      type: object
+      additionalProperties: false
+      required: [agent_id, scenario_id]
+      properties:
+        agent_id:
+          type: string
+          format: uuid
+        scenario_id:
+          type: string
