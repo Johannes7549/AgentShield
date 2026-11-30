@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { describeError, getJson, sendJson } from "../lib/api";
 import { can } from "../lib/permissions";
 import type { Agent, AuditLink, Incident, Page, Role, SecurityEvent } from "../lib/types";
+import { Reliability } from "./reliability";
 import { Badge, Button, Empty, Mono, Notice, Panel, when } from "./ui";
 
 /**
@@ -129,6 +130,8 @@ export function Overview({ agents, pendingApprovals, role }: { agents: Agent[]; 
           </ul>
         </Panel>
       </div>
+
+      {can(role, "metrics.read") ? <Reliability /> : null}
 
       <Panel title="Latest events" className={readsEvents ? undefined : "hidden"}>
         {events.isSuccess && events.data.items.length === 0 ? <Empty>No events yet.</Empty> : null}

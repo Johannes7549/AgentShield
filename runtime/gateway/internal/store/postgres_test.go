@@ -369,6 +369,15 @@ func TestRecordDecisionRollsBack(t *testing.T) {
 		t.Fatalf("replay = %+v err = %v", replay, err)
 	}
 
+	// Completion keeps the dispatch time. Reliability latency is measured from it.
+	var keptDispatch bool
+	if err := tx.QueryRow(ctx, `SELECT metadata ? 'dispatched_at' AND metadata ? 'result' FROM executions WHERE id = $1`, flagged.ExecutionID).Scan(&keptDispatch); err != nil {
+		t.Fatal(err)
+	}
+	if !keptDispatch {
+		t.Fatal("completed execution lost dispatched_at")
+	}
+
 	// Clean content opens nothing.
 	clean := newAllowed("idempotency-key-clean")
 	if _, err := decisions.Finish(ctx, clean, nil, func() (authz.Outcome, error) {

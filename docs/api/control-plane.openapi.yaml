@@ -406,6 +406,135 @@ paths:
                 $ref: "#/components/schemas/Alert"
         "409":
           $ref: "#/components/responses/Error"
+  /api/v1/evidence:
+    get:
+      tags: [Evidence]
+      operationId: listEvidence
+      summary: Evidence bundles the event relay stored
+      description: Implemented for owner, admin, and auditor. Newest first, at most 200.
+      security:
+        - humanSession: []
+      parameters:
+        - name: execution_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Evidence records
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/EvidenceRecord"
+  /api/v1/evidence/{evidenceId}:
+    get:
+      tags: [Evidence]
+      operationId: readEvidence
+      summary: Read one bundle after checking its SHA-256
+      description: |
+        Implemented for owner, admin, and auditor. 409 evidence_integrity_failed when the
+        stored object no longer matches its recorded hash. Every read appends
+        evidence.viewed or evidence.integrity_failed. 503 when storage is not configured.
+      security:
+        - humanSession: []
+      parameters:
+        - name: evidenceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Verified bundle
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [record, bundle]
+                properties:
+                  record:
+                    $ref: "#/components/schemas/EvidenceRecord"
+                  bundle:
+                    type: object
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/metrics/reliability:
+    get:
+      tags: [Metrics]
+      operationId: getReliability
+      summary: Tool reliability over the last N minutes
+      description: Implemented for owner, admin, auditor, and operator. Built from per-minute rows the event relay computes.
+      security:
+        - humanSession: []
+      parameters:
+        - name: minutes
+          in: query
+          schema:
+            type: integer
+            minimum: 5
+            maximum: 10080
+            default: 60
+      responses:
+        "200":
+          description: Summary per tool and calls per minute
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [window_minutes, computed_until, tools, series]
+                properties:
+                  window_minutes:
+                    type: integer
+                  computed_until:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  tools:
+                    type: array
+                    items:
+                      type: object
+                      required: [tool_name, completed, failed, failures, success_rate, latency_ms_avg, latency_ms_max]
+                      properties:
+                        tool_name:
+                          type: string
+                        completed:
+                          type: integer
+                        failed:
+                          type: integer
+                        failures:
+                          type: object
+                          additionalProperties:
+                            type: integer
+                        success_rate:
+                          type: number
+                          nullable: true
+                        latency_ms_avg:
+                          type: number
+                          nullable: true
+                        latency_ms_max:
+                          type: number
+                          nullable: true
+                  series:
+                    type: array
+                    items:
+                      type: object
+                      required: [minute, completed, failed]
+                      properties:
+                        minute:
+                          type: string
+                          format: date-time
+                        completed:
+                          type: integer
+                        failed:
+                          type: integer
   /api/v1/agents:
     get:
       tags: [Agents]
@@ -968,6 +1097,30 @@ components:
     Role:
       type: string
       enum: [owner, admin, operator, auditor, approver]
+    EvidenceRecord:
+      type: object
+      required: [id, event_id, execution_id, event_type, sha256, size_bytes, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        event_id:
+          type: string
+          format: uuid
+        execution_id:
+          type: string
+          format: uuid
+          nullable: true
+        event_type:
+          type: string
+        sha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        size_bytes:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
     Alert:
       type: object
       required: [id, rule_id, severity, summary, status, evidence, created_at]

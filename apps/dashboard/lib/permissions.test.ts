@@ -16,6 +16,8 @@ test("each role sees what the control plane allows it", () => {
       "members.manage",
       "alerts.read",
       "alerts.manage",
+      "evidence.read",
+      "metrics.read",
     ],
     admin: [
       "agents.register",
@@ -29,9 +31,11 @@ test("each role sees what the control plane allows it", () => {
       "members.manage",
       "alerts.read",
       "alerts.manage",
+      "evidence.read",
+      "metrics.read",
     ],
-    operator: ["agents.register", "events.read"],
-    auditor: ["events.read", "incidents.read", "audit.read", "alerts.read"],
+    operator: ["agents.register", "events.read", "metrics.read"],
+    auditor: ["events.read", "incidents.read", "audit.read", "alerts.read", "evidence.read", "metrics.read"],
     approver: ["approvals.decide"],
   };
   const all = expected.owner;

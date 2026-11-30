@@ -48,7 +48,7 @@ Done in this revision:
 
 Still out of scope:
 
-- Any gateway adapter other than `sample.echo`.
+- Any gateway adapter other than `sample.echo`. Done in Phase 7.
 
 ## Phase 3 — Approval and credential lifecycle
 
@@ -60,8 +60,8 @@ Done in this revision:
 
 Still out of scope:
 
-- Resuming a suspended agent.
-- Any gateway adapter other than `sample.echo`.
+- Resuming a suspended agent. Done in Phase 11.
+- Any gateway adapter other than `sample.echo`. Done in Phase 7.
 
 ## Phase 4 — Reliability and behavior
 
@@ -74,7 +74,7 @@ Done in this revision:
 Still out of scope:
 
 - Model scoring. It stays non-authoritative and is not called.
-- Any gateway adapter other than `sample.echo`.
+- Any gateway adapter other than `sample.echo`. Done in Phase 7.
 
 ## Phase 5 — Chaos harness
 
@@ -103,7 +103,7 @@ Done in this revision:
 Still out of scope:
 
 - Intelligence analysis routes. Done in Phase 8.
-- NATS event publishing.
+- NATS event publishing. Done in Phase 9.
 - Pinning Chainguard MinIO by digest from an unreachable registry.
 
 ## Phase 7 — Tool adapters
@@ -183,3 +183,19 @@ Still out of scope:
 - A model-based classifier. It can sit behind the same `/v1/analyze` contract.
 - Analysis of authorize arguments before a decision, and of content an agent reads outside AgentShield.
 - Moving analysis onto the event stream. See Phase 9.
+
+## Phase 9 — Event pipeline
+
+Done in this revision:
+
+- Migration `0006_event_pipeline.sql`: a trigger queues each committed security event in `event_outbox` inside the writer's transaction, plus `evidence_objects`, a unique key for reliability rows, and `SECURITY DEFINER` functions for the relay.
+- `runtime/gateway/cmd/event-relay` publishes the outbox to JetStream stream `AGENTSHIELD_EVENTS` with the event id as the deduplication key, and deletes only acknowledged rows. A stopped relay loses nothing.
+- A durable consumer stores evidence bundles for `content.flagged` and `tool.failed` in MinIO with their SHA-256. The control plane verifies the hash on every read, refuses a mismatch, and audits each read.
+- Per-minute reliability metrics per tool, computed from executions and idempotent. Completion now keeps `dispatched_at`, so latency can be measured.
+- The console shows tool reliability on the overview and lets owners, admins, and auditors open and verify evidence from an alert.
+
+Still out of scope:
+
+- An intelligence consumer on the stream. Analysis stays a direct call from the gateway.
+- Object Lock or versioning on the evidence bucket.
+- Publishing events written before migration 0006.

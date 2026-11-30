@@ -13,6 +13,10 @@ go run ./runtime/gateway/cmd/gateway
 
 Default address is `127.0.0.1:8081`. The body limit defaults to 1 MiB and cannot be raised above that.
 
+## Event relay
+
+`go run ./runtime/gateway/cmd/event-relay` publishes committed security events from the PostgreSQL outbox to NATS JetStream, stores evidence bundles in MinIO, and computes reliability metrics. It needs `DATABASE_URL` and `NATS_URL`. `MINIO_ENDPOINT` with `MINIO_ACCESS_KEY` and `MINIO_SECRET_KEY` (or `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD`) enables evidence. See `docs/adr/0016-phase-9-event-pipeline.md`.
+
 ## Tool adapters
 
 `sample.echo` is always registered. It has no external side effect. Other adapters are enabled by a JSON file:
