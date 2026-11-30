@@ -2,7 +2,7 @@ name: agentshield
 
 # Local data services. Published ports are bound to loopback.
 # Credentials are development defaults. See .env.example and infrastructure/docker/README.md.
-# PostgreSQL, Redis, NATS, and Busybox are pinned by digest. Chainguard MinIO tags stay floating until a digest is recorded from a reachable registry.
+# Every image is pinned by digest. Update a digest deliberately, after pulling and checking the new image.
 
 services:
   postgres:
@@ -69,7 +69,7 @@ services:
     restart: "no"
 
   minio:
-    image: cgr.dev/chainguard/minio:latest
+    image: cgr.dev/chainguard/minio:latest@sha256:0a01100085e30fb08d2f39e39c9f5c9d83a95707f220b007d813b690cd41622d
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-agentshield}
@@ -84,7 +84,7 @@ services:
         condition: service_completed_successfully
 
   minio-init:
-    image: cgr.dev/chainguard/minio-client:latest
+    image: cgr.dev/chainguard/minio-client:latest@sha256:3b67177c0e12f44f646a5cf21b20fc5a79dd2d7a6b4db632b436f0b9e2e46717
     depends_on:
       - minio
     environment:
@@ -92,6 +92,133 @@ services:
     entrypoint: ["mc"]
     command: ["mb", "--ignore-existing", "local/agentshield-evidence"]
     restart: on-failure
+
+  # ---------------------------------------------------------------------------
+  # Application services. Start them with: docker compose --profile app up -d
+  # Images build from this repository. Ports are bound to loopback. The
+  # credentials are the development defaults above, not for any other use.
+  # ---------------------------------------------------------------------------
+
+  intelligence:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: apps/intelligence-engine/Dockerfile
+    image: agentshield/intelligence:local
+    environment:
+      AGENTSHIELD_ENV: development
+    ports:
+      - "127.0.0.1:${INTELLIGENCE_PORT:-8082}:8082"
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+
+  gateway:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: runtime/gateway/Dockerfile
+      target: gateway
+    image: agentshield/gateway:local
+    environment:
+      AGENTSHIELD_ENV: development
+      DATABASE_URL: postgres://${POSTGRES_USER:-agentshield}:${POSTGRES_PASSWORD:-agentshield}@postgres:5432/${POSTGRES_DB:-agentshield}?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      INTELLIGENCE_URL: http://intelligence:8082
+      GATEWAY_TOOLS_CONFIG: ${GATEWAY_TOOLS_CONFIG:-}
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8081}:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      intelligence:
+        condition: service_started
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+
+  event-relay:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: runtime/gateway/Dockerfile
+      target: event-relay
+    image: agentshield/event-relay:local
+    environment:
+      AGENTSHIELD_ENV: development
+      DATABASE_URL: postgres://${POSTGRES_USER:-agentshield}:${POSTGRES_PASSWORD:-agentshield}@postgres:5432/${POSTGRES_DB:-agentshield}?sslmode=disable
+      NATS_URL: nats://nats:4222
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-agentshield}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-agentshield-dev-only}
+      MINIO_BUCKET: agentshield-evidence
+    ports:
+      - "127.0.0.1:${RELAY_PORT:-8083}:8083"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    restart: on-failure
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+
+  control-plane:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: apps/control-plane/Dockerfile
+    image: agentshield/control-plane:local
+    environment:
+      AGENTSHIELD_ENV: development
+      DATABASE_URL: postgres://${POSTGRES_USER:-agentshield}:${POSTGRES_PASSWORD:-agentshield}@postgres:5432/${POSTGRES_DB:-agentshield}?sslmode=disable
+      SMTP_URL: smtp://mailpit:1025
+      MAIL_FROM: AgentShield <no-reply@agentshield.local>
+      DASHBOARD_URL: http://127.0.0.1:${DASHBOARD_PORT:-3000}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-agentshield}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-agentshield-dev-only}
+      # Used only by: docker compose run --rm control-plane node apps/control-plane/dist/bootstrap.js
+      AGENTSHIELD_BOOTSTRAP_EMAIL: ${AGENTSHIELD_BOOTSTRAP_EMAIL:-owner@example.com}
+      AGENTSHIELD_BOOTSTRAP_PASSWORD: ${AGENTSHIELD_BOOTSTRAP_PASSWORD:-change-me-local-only}
+      AGENTSHIELD_BOOTSTRAP_DISPLAY_NAME: ${AGENTSHIELD_BOOTSTRAP_DISPLAY_NAME:-Local Owner}
+      AGENTSHIELD_BOOTSTRAP_ORG_NAME: ${AGENTSHIELD_BOOTSTRAP_ORG_NAME:-Local}
+      AGENTSHIELD_BOOTSTRAP_ORG_SLUG: ${AGENTSHIELD_BOOTSTRAP_ORG_SLUG:-local}
+    ports:
+      - "127.0.0.1:${CONTROL_PLANE_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+
+  dashboard:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: apps/dashboard/Dockerfile
+    image: agentshield/dashboard:local
+    environment:
+      CONTROL_PLANE_URL: http://control-plane:8080
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-3000}:3000"
+    depends_on:
+      control-plane:
+        condition: service_healthy
+    # Next.js writes its image cache under .next/cache.
+    tmpfs:
+      - /app/apps/dashboard/.next/cache:uid=1000,gid=1000
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
 
 volumes:
   postgres_data:

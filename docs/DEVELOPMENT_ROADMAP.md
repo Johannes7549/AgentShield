@@ -104,7 +104,7 @@ Still out of scope:
 
 - Intelligence analysis routes. Done in Phase 8.
 - NATS event publishing. Done in Phase 9.
-- Pinning Chainguard MinIO by digest from an unreachable registry.
+- Pinning Chainguard MinIO by digest from an unreachable registry. Done in Phase 13a.
 
 ## Phase 7 — Tool adapters
 
@@ -213,3 +213,20 @@ Still out of scope:
 
 - TypeScript wrappers for LangChain.js and similar frameworks.
 - Waiting for approval in the LangGraph node and MCP server, which still return at once.
+
+## Phase 13a — Containers
+
+Done in this revision:
+
+- Multi-stage Dockerfiles for the gateway, event relay, control plane, dashboard, and intelligence engine, on digest-pinned bases, running as non-root with health checks. Go images are about 22 MB on distroless.
+- `docker compose --profile app` runs the whole stack with read-only filesystems, no new privileges, and all capabilities dropped. Without the profile, Compose still starts only the data services.
+- `gateway healthcheck` and `event-relay healthcheck` subcommands for images without a shell.
+- A CI job that builds every image, starts the stack, waits for readiness, checks users and read-only filesystems, bootstraps an owner, and signs in.
+- Chainguard MinIO images pinned by digest. Node 22 in CI and `.nvmrc`, since Node 20 is past end of life.
+
+Still out of scope (Phase 13b):
+
+- Prometheus metrics, an OpenTelemetry collector, and Grafana dashboards.
+- Kubernetes manifests.
+- Benchmarks.
+- Publishing images to a registry, and signing them.
