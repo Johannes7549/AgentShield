@@ -18,3 +18,4 @@
 - [0016 Phase 9 event pipeline](0016-phase-9-event-pipeline.md)
 - [0017 Phase 13b metrics and benchmarks](0017-phase-13b-observability.md)
 - [0018 Phase 13c Kubernetes and signed images](0018-phase-13c-kubernetes-and-releases.md)
+- [0019 Analyzer sidecar in production](0019-analyzer-sidecar-in-production.md)
