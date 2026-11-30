@@ -7,20 +7,24 @@ The TypeScript SDK mirrors the Python client. It signs the raw body with the sam
 
 ## Set up
 
-The SDK is distributed as source in `sdk/typescript/src`. Copy `client.ts`, `signing.ts`, `json.ts`, and `index.ts` into your project and alias the package name:
+Build a package tarball from the repository and install it into your project:
 
-```json title="tsconfig.json"
-{
-  "compilerOptions": {
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
-    "strict": true,
-    "paths": { "@agentshield/sdk": ["./vendor/agentshield-sdk/index.ts"] }
-  }
-}
+```bash
+# in the AgentShield repository
+npm ci
+npm pack --workspace @agentshield/sdk     # builds dist/ and writes agentshield-sdk-0.1.0.tgz
+
+# in your project
+npm install /path/to/agentshield-sdk-0.1.0.tgz
 ```
 
-Run with a runtime or bundler that honors `paths`, such as `tsx`. Node.js 22 or newer is required.
+```ts
+import { Client } from "@agentshield/sdk";
+```
+
+The package is ESM with type declarations, uses only `node:crypto` and the global `fetch`, and has no runtime dependencies. It works with plain `node` and any TypeScript setup using `"moduleResolution": "NodeNext"` or `"Bundler"`. Inside the repository, workspaces can depend on it directly after `npm run build --workspace @agentshield/sdk`.
+
+Node.js 22 or newer is required.
 
 ## Create a client
 

@@ -41,6 +41,10 @@ docker compose ps
 
 Wait until every service reports `healthy`. Each image checks its own readiness.
 
+<Callout title="Port already in use?">
+  If something on your machine already listens on 8080, 8081, 8082, 8083, or 3000, move the published ports with `CONTROL_PLANE_PORT`, `GATEWAY_PORT`, `INTELLIGENCE_PORT`, `RELAY_PORT`, and `DASHBOARD_PORT` (in `.env` or the shell), then use those ports in the steps below. The sample agent takes `--gateway http://127.0.0.1:<port>`.
+</Callout>
+
 </Step>
 <Step>
 
@@ -238,9 +242,16 @@ You should see an `allow` decision with `matched_rule` `allowed:sample.echo`, fo
     "label": "sample adapter with no external side effect",
     "operation": "sample.echo",
     "resource": "demo"
+  },
+  "analysis": {
+    "status": "clean",
+    "ruleset": "2026.11.1",
+    "verdict": "none"
   }
 }
 ```
+
+`analysis` is the intelligence engine's report on the call's content. Compose wires the gateway to the analyzer, so every successful call carries one. It is advice only and never changes the decision.
 
 Try `--operation files.delete` to see the default deny: the gateway returns HTTP 403 with `reason: "default deny"`, and the script stops before execute.
 
