@@ -1,0 +1,98 @@
+---
+title: System Architecture
+description: The complete AgentShield system. Processes, libraries, data stores, how they communicate, and why the boundaries are drawn where they are.
+---
+
+AgentShield is one repository that builds five long-running processes and three libraries. The split follows a single rule from [ADR 0001](https://github.com/Johannes7549/AgentShield/blob/main/docs/adr/0001-service-boundaries.md): the enforcement path and the management path change for different reasons and must fail independently.
+
+<SystemDiagram />
+
+## Components
+
+| Component | Path | Kind | Default address |
+| --- | --- | --- | --- |
+| [Runtime gateway](/docs/architecture/gateway) | `runtime/gateway/cmd/gateway` | Go process | `127.0.0.1:8081` |
+| [Event relay](/docs/architecture/event-processing) | `runtime/gateway/cmd/event-relay` | Go process | `127.0.0.1:8083` |
+| [Control plane](/docs/architecture/control-plane) | `apps/control-plane` | NestJS process | `127.0.0.1:8080` |
+| [Dashboard](/docs/operations/dashboard) | `apps/dashboard` | Next.js process | `127.0.0.1:3000` |
+| [Intelligence engine](/docs/architecture/intelligence-engine) | `apps/intelligence-engine` | Python process | `127.0.0.1:8082` |
+| [Policy engine](/docs/architecture/policy-engine) | `runtime/policy-engine` | Go library, linked into the gateway | — |
+| [Identity](/docs/fundamentals/request-signing) | `runtime/identity` | Go library, linked into the gateway | — |
+| [SDKs and integrations](/docs/integrations) | `sdk/`, `integrations/` | Libraries in the agent process | — |
+
+| Data store | Role |
+| --- | --- |
+| [PostgreSQL 16](/docs/architecture/data-storage) | Transactional source of truth: identities, policies, decisions, executions, events, audit chain |
+| Redis 7 | Nonce reservations, budget counters, circuit state |
+| [NATS JetStream](/docs/self-hosting/nats-jetstream) | Stream of committed security events |
+| [MinIO](/docs/self-hosting/minio) (S3 API) | Evidence bundles in a private bucket |
+
+## Communication
+
+| From | To | Protocol | Authentication |
+| --- | --- | --- | --- |
+| SDK | Gateway | HTTP JSON | Ed25519 request signature |
+| Gateway | PostgreSQL, Redis | Native | Connection credentials |
+| Gateway | Intelligence engine | HTTP JSON | Shared bearer token (required in production) |
+| Gateway | External APIs | HTTPS via `http.request` | Credentials injected from gateway environment |
+| Browser | Dashboard | HTTP | `HttpOnly`, `SameSite=Strict` session cookie |
+| Dashboard | Control plane | HTTP JSON | Bearer session, added server-side |
+| Control plane | PostgreSQL, MinIO, SMTP | Native, S3, SMTP | Connection credentials |
+| Event relay | PostgreSQL, NATS, MinIO | Native, NATS, S3 | Connection credentials |
+| Prometheus | Every service | HTTP `/metrics` on a separate port | None; network-restricted |
+
+The dashboard never talks to the gateway, and the gateway never talks to the control plane. They share only the database, with disjoint write responsibilities.
+
+## Request paths
+
+<RequestLifecycle />
+
+## Why these boundaries
+
+<Accordions type="multiple">
+  <Accordion title="Why is policy a library and not a service?">
+    A network failure between the gateway and a policy service would have to be treated as a deny, adding a failure mode to every call. Linking the evaluator into the gateway removes that hop, keeps decisions in microseconds, and means a policy error can only ever be a gateway error, which fails closed. See [Policy engine](/docs/architecture/policy-engine).
+  </Accordion>
+  <Accordion title="Why separate the gateway and the control plane?">
+    The gateway's availability and dependency set must stay smaller than the control plane's. User management, invitations, mail, and evidence reads change often and pull in more dependencies. None of that should be able to break or slow authorization.
+  </Accordion>
+  <Accordion title="Why does the gateway call the analyzer directly?">
+    Content analysis needs the live result before it is returned to the agent, so the warning can travel with the content. The call has a short timeout and fails open for analysis only. Authorization still fails closed.
+  </Accordion>
+  <Accordion title="Why an outbox instead of publishing from the services?">
+    Publishing after commit loses an event when the process dies between commit and publish. Publishing before commit announces changes that may roll back. A trigger-fed outbox makes the event part of the same transaction as the change. See [Event processing](/docs/architecture/event-processing).
+  </Accordion>
+  <Accordion title="Why PostgreSQL for everything transactional?">
+    Decisions, approvals, executions, and audit links must commit together. Composite foreign keys, triggers, row level security, and JSON constraints in PostgreSQL enforce invariants that application code alone could bypass.
+  </Accordion>
+</Accordions>
+
+## Architectural invariants
+
+These hold across every component and are enforced in code and tests:
+
+1. Missing policy is deny. An error is never an allow.
+2. A recorded decision exists before any adapter runs.
+3. Each execution reaches its adapter at most once.
+4. Security events and their audit links commit in the same transaction as the change they describe.
+5. Model scores and content findings never change an authorization outcome.
+6. Raw tool arguments are never persisted; only redacted copies and hashes.
+7. Agent credentials are refused on management routes; human sessions are refused on enforcement routes.
+
+## Architectural direction
+
+The decision contract is the extension point for the enforcement path. Adapters are registered by tool name behind a small interface, so new tool types plug in without changing authorization. The `/v1/analyze` contract allows additional analyzers, including model-based classifiers, to sit behind the same advisory interface. The event stream is the integration point for downstream consumers such as SIEM forwarding or analytical storage, which subscribe without touching the hot path.
+
+## Explore each component
+
+<Cards>
+  <Card title="Gateway" href="/docs/architecture/gateway" />
+  <Card title="Control plane" href="/docs/architecture/control-plane" />
+  <Card title="Policy engine" href="/docs/architecture/policy-engine" />
+  <Card title="Tool execution" href="/docs/architecture/tool-execution" />
+  <Card title="Intelligence engine" href="/docs/architecture/intelligence-engine" />
+  <Card title="Event processing" href="/docs/architecture/event-processing" />
+  <Card title="Data storage" href="/docs/architecture/data-storage" />
+  <Card title="Observability" href="/docs/architecture/observability" />
+  <Card title="Deployment" href="/docs/architecture/deployment" />
+</Cards>

@@ -1,0 +1,17 @@
+{
+  "title": "Self-Hosting",
+  "icon": "Server",
+  "pages": [
+    "index",
+    "environment-variables",
+    "docker-compose",
+    "postgresql",
+    "nats-jetstream",
+    "minio",
+    "kubernetes",
+    "configuration",
+    "production",
+    "scaling",
+    "backup-and-recovery"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "title": "Operations",
+  "icon": "Activity",
+  "pages": [
+    "dashboard",
+    "monitoring",
+    "prometheus",
+    "grafana",
+    "event-streaming",
+    "audit-logs",
+    "incident-investigation",
+    "troubleshooting",
+    "best-practices"
+  ]
+}

@@ -1,0 +1,62 @@
+---
+title: Control Plane API
+description: Complete reference for the AgentShield control plane. Sessions, members, agents, policies, approvals, audit, alerts, evidence, metrics, and chaos.
+---
+
+The control plane API is for humans and the automation that acts for them. Every `/api/v1` route except sign-in and invitations requires `Authorization: Bearer <token>`. Agent signature headers are refused. Base URL in local development: `http://127.0.0.1:8080`.
+
+The organization for every call is taken from the session's membership. No route accepts an organization id as authority.
+
+## Health
+
+<ApiReference spec="control-plane" tags={['Health']} />
+
+## Sessions
+
+<ApiReference spec="control-plane" tags={['Sessions']} />
+
+## Members
+
+Owners and admins manage the organization's members. With `SMTP_URL` configured, new members receive an emailed invitation; otherwise a one-time temporary password is returned once.
+
+<ApiReference spec="control-plane" tags={['Members']} />
+
+## Invitations
+
+Public routes used by the invitation page. Every unknown, used, or expired token returns the same `404`.
+
+<ApiReference spec="control-plane" tags={['Invitations']} />
+
+## Agents
+
+<ApiReference spec="control-plane" tags={['Agents']} />
+
+## Policies
+
+<ApiReference spec="control-plane" tags={['Policies']} />
+
+## Approvals
+
+<ApiReference spec="control-plane" tags={['Approvals']} />
+
+## Audit, events, and incidents
+
+<ApiReference spec="control-plane" tags={['Audit']} />
+
+## Alerts
+
+<ApiReference spec="control-plane" tags={['Alerts']} />
+
+## Evidence
+
+<ApiReference spec="control-plane" tags={['Evidence']} />
+
+## Metrics
+
+<ApiReference spec="control-plane" tags={['Metrics']} />
+
+## Chaos
+
+Owners and admins run catalog scenarios against the gateway's real authorization, limit, timeout, and body-limit code. `passed` is stored only when the defensive behavior was observed; a missing observation is `failed`.
+
+<ApiReference spec="control-plane" tags={['Chaos']} />

@@ -1,0 +1,105 @@
+---
+title: Deployment Architecture
+description: How AgentShield is packaged and deployed. Hardened containers, Docker Compose profiles, Kubernetes overlays, network policy, and signed releases.
+---
+
+AgentShield ships as five container images and two deployment descriptions: Docker Compose for workstations and CI, and Kustomize manifests for Kubernetes.
+
+## Images
+
+| Image | Built from | Base | Health check |
+| --- | --- | --- | --- |
+| `gateway` | `runtime/gateway/Dockerfile` (target `gateway`) | `distroless/static-debian12:nonroot` | `gateway healthcheck` |
+| `event-relay` | `runtime/gateway/Dockerfile` (target `event-relay`) | `distroless/static-debian12:nonroot` | `event-relay healthcheck` |
+| `control-plane` | `apps/control-plane/Dockerfile` | `node:22-alpine`, user `node` | Container `HEALTHCHECK` |
+| `dashboard` | `apps/dashboard/Dockerfile` | `node:22-alpine`, user `node` | Container `HEALTHCHECK` |
+| `intelligence` | `apps/intelligence-engine/Dockerfile` | `python:3.12-slim`, UID 10001 | Container `HEALTHCHECK` |
+
+Every image is multi-stage, uses digest-pinned bases, and runs as a non-root user. Go images are about 22 MB.
+
+## Docker Compose
+
+<Mermaid
+  title="Compose deployment"
+  chart={`flowchart TB
+  subgraph host[Host loopback 127.0.0.1]
+    direction LR
+    p1[":8081 gateway"]
+    p2[":8080 control plane"]
+    p3[":3000 dashboard"]
+    p4[":8082 intelligence"]
+    p5[":8083 event relay"]
+    p6[":9090 Prometheus / :3001 Grafana"]
+  end
+  subgraph data[default: data services]
+    pg[(PostgreSQL 16)]
+    rd[(Redis 7)]
+    nt[(NATS 2.10 JetStream)]
+    mn[(MinIO)]
+    mp[Mailpit]
+  end
+  subgraph app[profile: app]
+    gw[gateway] --> pg & rd
+    gw --> ie[intelligence]
+    rl[event-relay] --> pg & nt & mn
+    cp[control-plane] --> pg & mn & mp
+    db[dashboard] --> cp
+  end
+  subgraph obs[profile: observability]
+    pr[Prometheus] -.scrape.-> gw & cp & ie & rl
+    gf[Grafana] --> pr
+  end`}
+/>
+
+| Command | Starts |
+| --- | --- |
+| `docker compose up -d` | Data services only, for running applications from source |
+| `docker compose --profile app up -d --build` | Data services and all five applications |
+| `… --profile app --profile observability up -d --build` | Also Prometheus and Grafana |
+
+Every published port binds to `127.0.0.1`. Application containers run with `read_only: true`, `no-new-privileges`, and `cap_drop: ALL`. See [Docker Compose](/docs/self-hosting/docker-compose).
+
+## Kubernetes
+
+<Mermaid
+  title="Kubernetes network policy"
+  chart={`flowchart TB
+  agents[Agents] -->|8081| gw[gateway]
+  users[Users / ingress] -->|3000| db[dashboard]
+  db --> cp[control-plane]
+  gw --> ie[intelligence]
+  gw --> pg[(PostgreSQL)]
+  gw --> rd[(Redis)]
+  gw -->|public HTTPS only| ext[External APIs]
+  cp --> pg
+  cp --> s3[(Object storage)]
+  cp --> smtp[SMTP]
+  rl[event-relay] --> pg
+  rl --> nats[(NATS)]
+  rl --> s3
+  prom[metrics-scraper pods] -.-> gw & cp & ie & rl`}
+/>
+
+The base enforces:
+
+- **Pod Security.** The `agentshield` namespace enforces the `restricted` Pod Security Standard: non-root, seccomp `RuntimeDefault`, no privilege escalation, all capabilities dropped, read-only root filesystem, and no service account token.
+- **Default-deny networking** in both directions, then per-service allowances. The analyzer accepts only the gateway and opens no connections. In the production overlay it runs as a sidecar in the gateway pod, on loopback, so it is unreachable from outside the pod. The gateway's outbound HTTPS excludes private, loopback, carrier-grade NAT, and link-local ranges, repeating the `http.request` adapter's SSRF checks at the network layer.
+- **The app role everywhere.** Every service connects as `agentshield_app`, even in the dev overlay. Only the bootstrap Job uses the schema owner.
+
+| Overlay | Purpose |
+| --- | --- |
+| `base/` | Services, configuration, network policies |
+| `overlays/dev/` | Whole stack on a local cluster with in-cluster data stores |
+| `overlays/production/` | Published images, two replicas, disruption budgets, ingress, analyzer as a loopback sidecar of the gateway |
+
+NetworkPolicy takes effect only with a network plugin that enforces it. See [Kubernetes](/docs/self-hosting/kubernetes).
+
+## Signed releases
+
+`.github/workflows/release.yml` runs only on a `v*.*.*` tag or by hand. It builds each image for amd64 and arm64, attaches an SBOM and maximal build provenance, pushes to `ghcr.io/<owner>/agentshield-<service>`, and signs the digest with cosign keyless signing bound to the repository's release workflow through GitHub OIDC. No signing key exists to leak, and every third-party action is pinned to a commit.
+
+## Continuous integration
+
+CI builds every image, starts the Compose stack, waits for readiness, verifies non-root users and read-only filesystems, bootstraps an owner and signs in, checks that Prometheus scrapes every service, and deploys the dev overlay to a kind cluster, where it verifies that the analyzer refuses everything except the gateway.
+
+<Sources paths={['docker-compose.yml', 'infrastructure/kubernetes/README.md', 'infrastructure/kubernetes/base/network-policies.yaml', '.github/workflows/release.yml', 'docs/adr/0018-phase-13c-kubernetes-and-releases.md']} />

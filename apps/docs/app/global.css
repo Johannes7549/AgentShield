@@ -1,0 +1,173 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/neutral.css';
+@import 'fumadocs-ui/css/preset.css';
+
+/*
+ * AgentShield design tokens.
+ *
+ * Surfaces are neutral with a slight cool cast. One accent, a restrained
+ * emerald, marks security-relevant and interactive elements. Semantic colors
+ * carry meaning only: blue informs, amber warns, red denies.
+ */
+
+@theme {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-fd-background: hsl(220, 20%, 99%);
+  --color-fd-foreground: hsl(222, 26%, 9%);
+  --color-fd-muted: hsl(220, 16%, 95.5%);
+  --color-fd-muted-foreground: hsl(220, 9%, 38%);
+  --color-fd-popover: hsl(0, 0%, 100%);
+  --color-fd-popover-foreground: hsl(222, 26%, 12%);
+  --color-fd-card: hsl(220, 20%, 97.5%);
+  --color-fd-card-foreground: hsl(222, 26%, 9%);
+  --color-fd-border: hsl(220, 14%, 89%);
+  --color-fd-primary: hsl(161, 84%, 26%);
+  --color-fd-primary-foreground: hsl(0, 0%, 100%);
+  --color-fd-secondary: hsl(220, 16%, 94%);
+  --color-fd-secondary-foreground: hsl(222, 26%, 12%);
+  --color-fd-accent: hsl(220, 16%, 93%);
+  --color-fd-accent-foreground: hsl(222, 26%, 10%);
+  --color-fd-ring: hsl(161, 84%, 32%);
+
+  /* Brand scale used by custom components. */
+  --color-shield-50: hsl(152, 60%, 96%);
+  --color-shield-100: hsl(152, 58%, 90%);
+  --color-shield-200: hsl(155, 55%, 80%);
+  --color-shield-300: hsl(156, 54%, 66%);
+  --color-shield-400: hsl(158, 58%, 52%);
+  --color-shield-500: hsl(160, 72%, 40%);
+  --color-shield-600: hsl(161, 84%, 30%);
+  --color-shield-700: hsl(162, 82%, 24%);
+  --color-shield-800: hsl(163, 70%, 18%);
+  --color-shield-900: hsl(164, 60%, 12%);
+
+  --color-signal-info: hsl(213, 72%, 52%);
+  --color-signal-warn: hsl(37, 92%, 46%);
+  --color-signal-deny: hsl(0, 72%, 52%);
+  --color-signal-allow: hsl(158, 64%, 38%);
+}
+
+.dark {
+  --color-fd-background: hsl(222, 18%, 4.6%);
+  --color-fd-foreground: hsl(220, 16%, 92%);
+  --color-fd-muted: hsl(222, 14%, 9%);
+  --color-fd-muted-foreground: hsl(220, 9%, 62%);
+  --color-fd-popover: hsl(222, 16%, 7%);
+  --color-fd-popover-foreground: hsl(220, 16%, 90%);
+  --color-fd-card: hsl(222, 15%, 6.6%);
+  --color-fd-card-foreground: hsl(220, 16%, 94%);
+  --color-fd-border: hsl(222, 10%, 14.5%);
+  --color-fd-primary: hsl(156, 62%, 56%);
+  --color-fd-primary-foreground: hsl(222, 30%, 6%);
+  --color-fd-secondary: hsl(222, 13%, 10%);
+  --color-fd-secondary-foreground: hsl(220, 16%, 92%);
+  --color-fd-accent: hsl(222, 12%, 12.5%);
+  --color-fd-accent-foreground: hsl(220, 16%, 94%);
+  --color-fd-ring: hsl(156, 62%, 50%);
+
+  --color-signal-info: hsl(212, 86%, 66%);
+  --color-signal-warn: hsl(40, 92%, 60%);
+  --color-signal-deny: hsl(0, 84%, 66%);
+  --color-signal-allow: hsl(156, 62%, 56%);
+}
+
+.dark #nd-sidebar {
+  --color-fd-muted: hsl(222, 12%, 11%);
+  --color-fd-secondary: hsl(222, 12%, 12%);
+}
+
+@theme static {
+  --color-fd-info: var(--color-signal-info);
+  --color-fd-warning: var(--color-signal-warn);
+  --color-fd-error: var(--color-signal-deny);
+  --color-fd-success: var(--color-signal-allow);
+}
+
+html {
+  scrollbar-gutter: stable;
+}
+
+html > body[data-scroll-locked] {
+  margin-right: 0px !important;
+  --removed-body-scroll-bar-size: 0px !important;
+}
+
+body {
+  font-feature-settings: 'ss01', 'cv11';
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Typography refinements inside documentation pages. */
+.prose {
+  --tw-prose-body: color-mix(in oklab, var(--color-fd-foreground) 86%, transparent);
+}
+
+.prose :where(h2) {
+  letter-spacing: -0.015em;
+  scroll-margin-top: calc(var(--fd-header-height, 3.5rem) + 1.5rem);
+}
+
+.prose :where(h3) {
+  letter-spacing: -0.01em;
+}
+
+.prose :where(code):not(:where(pre *)) {
+  border: 1px solid var(--color-fd-border);
+  background: var(--color-fd-muted);
+  border-radius: 0.375rem;
+  padding: 0.1em 0.35em;
+  font-size: 0.86em;
+  font-weight: 500;
+}
+
+.prose :where(table) {
+  font-size: 0.875rem;
+}
+
+.prose :where(thead th) {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* External links in content get a small arrow. */
+.prose
+  :where(a[href^='http']):not(:where([href*='localhost'], .not-external, [data-card], [data-card] *)) {
+  &::after {
+    content: '↗';
+    display: inline-block;
+    margin-left: 0.15em;
+    font-size: 0.75em;
+    opacity: 0.6;
+    text-decoration: none;
+  }
+}
+
+/* Mermaid diagrams inherit the page theme. */
+.mermaid-figure svg {
+  max-width: none;
+  height: auto;
+}
+
+/* Thin grid used behind the hero and architecture previews. */
+.bg-grid {
+  background-image:
+    linear-gradient(to right, color-mix(in oklab, var(--color-fd-border) 70%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklab, var(--color-fd-border) 70%, transparent) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .flow-dash {
+    stroke-dasharray: 4 6;
+    animation: flow-dash 1.6s linear infinite;
+  }
+
+  @keyframes flow-dash {
+    to {
+      stroke-dashoffset: -20;
+    }
+  }
+}

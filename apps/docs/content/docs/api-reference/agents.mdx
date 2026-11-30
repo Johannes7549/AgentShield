@@ -1,0 +1,65 @@
+---
+title: Agent Management
+description: Register agents, list and read them, rotate credentials, and suspend, resume, or revoke agents through the control plane.
+---
+
+Agent routes manage machine principals and their Ed25519 public keys. Lifecycle semantics are described in [Credential lifecycle](/docs/fundamentals/credential-lifecycle).
+
+| Operation | Roles |
+| --- | --- |
+| List and read agents | Any member |
+| Register | owner, admin, operator |
+| Suspend, resume, revoke, rotate | owner, admin |
+
+## The agent record
+
+```json
+{
+  "id": "3f2b8c1e-6a4d-4f7e-9b21-5c8d0e7a4b13",
+  "organization_id": "9a7e5d2c-1b3f-4c6a-8e0d-2f4b6a8c0e1d",
+  "name": "billing-agent",
+  "framework": "langgraph",
+  "status": "active",
+  "credential_status": "active",
+  "registered_at": "2026-11-30T12:00:00.000Z",
+  "last_activity_at": null
+}
+```
+
+| Field | Values |
+| --- | --- |
+| `status` | `active`, `suspended`, `revoked` |
+| `credential_status` | `active`, `rotated`, `revoked`, `none` |
+| `framework` | `langchain`, `langgraph`, `crewai`, `openai_agents`, `python`, `typescript`, `mcp`, `custom` |
+
+## Register an agent
+
+`public_key` is the 32-byte Ed25519 public key as 43 characters of unpadded base64url, for example from `agentshield_sdk.public_key(seed)` or `publicKey(seed)`. Registration appends `agent.registered`.
+
+<ApiOperation spec="control-plane" operationId="registerAgent" />
+
+Conflicts return `409`: a name already used in the organization, or a public key already registered anywhere.
+
+## List and read
+
+`GET /api/v1/agents` returns agents newest first and accepts `limit` and `cursor`.
+
+<ApiOperation spec="control-plane" operationId="listAgents" />
+
+<ApiOperation spec="control-plane" operationId="getAgent" />
+
+## Rotate a credential
+
+<ApiOperation spec="control-plane" operationId="rotateAgentCredential" />
+
+## Suspend, resume, revoke
+
+<ApiOperation spec="control-plane" operationId="suspendAgent" />
+
+<ApiOperation spec="control-plane" operationId="resumeAgent" />
+
+<ApiOperation spec="control-plane" operationId="revokeAgent" />
+
+<Callout type="warn" title="Revocation is permanent">
+  A revoked agent cannot be resumed or rotated. Register a new agent to continue the workload.
+</Callout>

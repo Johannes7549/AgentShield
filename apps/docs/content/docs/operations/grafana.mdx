@@ -1,0 +1,65 @@
+---
+title: Grafana
+description: The provisioned AgentShield Grafana dashboard. What each panel shows and how to read it during normal operation and incidents.
+---
+
+The Compose `observability` profile runs Grafana 11.4.0 with a Prometheus data source and the **AgentShield** dashboard (`uid: agentshield-overview`) provisioned from files. Provisioned items cannot be edited in the UI, so the dashboard always matches the repository.
+
+```bash
+docker compose --profile app --profile observability up -d --build
+# http://127.0.0.1:3001, user admin, password GRAFANA_ADMIN_PASSWORD
+```
+
+## Panels
+
+### Overview
+
+| Panel | Read it as |
+| --- | --- |
+| Gateway requests / s | Overall agent traffic |
+| Denied share | Fraction of decisions that are `deny`. A sudden rise can mean a new agent without policy, a policy change, or a steered agent probing |
+| Flagged tool results (1h) | Content analysis findings in the last hour |
+| Outbox backlog | Events waiting for the relay. Should hover near zero |
+
+### Gateway
+
+| Panel | Read it as |
+| --- | --- |
+| Requests by route and status | `authorize` and `execute` volumes; watch for 401 (signature or replay), 429 (budgets), 5xx (dependencies) |
+| Request latency | Percentiles per route |
+| Decisions by outcome | `allow`, `deny`, `require_approval` over time |
+| Executions by tool and result | `completed` versus `timeout`, `circuit_open`, and other failures per tool |
+| Adapter latency p95 | Time inside each adapter, against its deadline |
+
+### Content analysis
+
+| Panel | Read it as |
+| --- | --- |
+| Analysis status | `clean`, `flagged`, `unavailable`. Rising `unavailable` means the analyzer is slow or down |
+| Findings by rule | Which rules fire, e.g. PI001 or EX002 |
+| Analyzer latency | Time to analyze a request. Compare with `INTELLIGENCE_TIMEOUT` |
+
+### Event pipeline
+
+| Panel | Read it as |
+| --- | --- |
+| Outbox | Backlog and age of the oldest event |
+| Events published | JetStream acknowledgements per second |
+| Evidence bundles | `written`, `duplicate`, `dropped`, `retry` |
+
+### Control plane
+
+| Panel | Read it as |
+| --- | --- |
+| Requests by route | Management activity by Express route pattern |
+| Errors and latency | Error rate and latency percentiles |
+
+## Using your own Grafana
+
+Import `infrastructure/monitoring/grafana/dashboards/agentshield.json` and point it at a Prometheus data source with uid `prometheus`, or provision both with the files in `infrastructure/monitoring/grafana/provisioning/`.
+
+## What Grafana does not show
+
+The dashboard shows platform totals. It never shows which organization or agent produced a number, because no metric carries those labels. Use the console and control plane APIs for per-tenant views.
+
+<Sources paths={['infrastructure/monitoring/grafana/dashboards/agentshield.json', 'infrastructure/monitoring/grafana/provisioning/datasources/prometheus.yml', 'infrastructure/monitoring/grafana/provisioning/dashboards/agentshield.yml']} />

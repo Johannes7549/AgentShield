@@ -1,0 +1,66 @@
+---
+title: Policy Management
+description: Create organization and agent policies, read the current document, and append new immutable versions.
+---
+
+Policies are named documents with immutable versions. The gateway evaluates the current version of the organization's active policy and of the agent's active policy. Document format and precedence: [Policy evaluation](/docs/fundamentals/policy-evaluation).
+
+| Operation | Roles |
+| --- | --- |
+| List and read policies | Any member |
+| Create, replace | owner, admin |
+
+## Create a policy
+
+```json title="Organization policy"
+{
+  "name": "default",
+  "scope": "organization",
+  "document": {
+    "permissions": {
+      "allowed": ["tickets.read", "http.get"],
+      "denied": ["database.export", "http.delete"],
+      "approval_required": ["payment.refund", "http.post"]
+    }
+  }
+}
+```
+
+```json title="Agent policy"
+{
+  "name": "billing-agent",
+  "scope": "agent",
+  "agent_id": "3f2b8c1e-6a4d-4f7e-9b21-5c8d0e7a4b13",
+  "document": {
+    "agent": { "id": "billing-agent" },
+    "permissions": { "allowed": ["invoice.read"], "denied": [], "approval_required": [] }
+  }
+}
+```
+
+- `scope: "organization"` must not include `agent_id`; `scope: "agent"` requires it, and the agent must exist in the organization.
+- An organization can have one active organization policy, and each agent one active agent policy. A second create returns `409 conflict`; use `PUT` to change the existing one.
+- Policy names are unique within the organization.
+- The document is validated with the same rules as the gateway's evaluator. An invalid document returns `400 validation_failed`.
+
+<ApiOperation spec="control-plane" operationId="createPolicy" />
+
+## Read
+
+<ApiOperation spec="control-plane" operationId="listPolicies" />
+
+<ApiOperation spec="control-plane" operationId="getPolicy" />
+
+## Replace (new version)
+
+`PUT` appends a new immutable version and moves the policy's current pointer. Earlier versions remain, and decisions keep referring to the version that produced them.
+
+<ApiOperation spec="control-plane" operationId="replacePolicy" />
+
+```bash
+curl -s -X PUT http://127.0.0.1:8080/api/v1/policies/$POLICY_ID \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"document":{"permissions":{"allowed":["sample.echo","tickets.read"],"denied":[],"approval_required":["payment.refund"]}}}'
+```
+
+The new version takes effect for the next authorize request. There is no cache to invalidate: the gateway loads the current version on every evaluation.

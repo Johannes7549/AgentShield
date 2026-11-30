@@ -1,0 +1,50 @@
+---
+title: Security Disclosure Policy
+description: How to report a vulnerability in AgentShield privately, what to include, and what is in scope.
+---
+
+AgentShield is a security control. A defect that makes a failure look like an allow is a vulnerability, even when every happy-path test passes. We appreciate reports that help keep it trustworthy.
+
+## How to report
+
+**Report vulnerabilities privately to the maintainers. Do not open a public issue, discussion, or pull request with the details.**
+
+Use the repository's [Security tab](https://github.com/Johannes7549/AgentShield/security) on GitHub to contact the maintainers privately. A dedicated public security contact will be published with the first release intended for production deployment.
+
+## What to include
+
+- The affected component (gateway, control plane, dashboard, intelligence engine, event relay, SDK, integration, manifests) and the commit or version.
+- A description of the impact: what an attacker can do that they should not be able to.
+- Reproduction steps or a minimal proof of concept, using local development defaults where possible.
+- Whether the issue requires a particular configuration, role, or network position.
+- Any suggested fix.
+
+## In scope
+
+Reports are especially valuable for:
+
+- Any path where an error, timeout, or unusual input results in `allow`, or a tool runs without a recorded decision.
+- Bypasses of signature verification, nonce reservation, or the timestamp window.
+- Ways to execute a decision twice, execute with different arguments than were authorized, or reuse an approval.
+- Approval by the requesting agent, or by a role that should not approve.
+- Cross-organization access to agents, policies, events, evidence, or approvals.
+- SSRF bypasses of the `http.request` host allow-list or address checks.
+- Exposure of tool credentials to agents, or of secrets in logs, errors, or stored records.
+- Undetectable modification of the audit chain or evidence bundles by a non-owner role.
+- Privilege escalation between control plane roles.
+
+## Out of scope
+
+- The development credentials in `docker-compose.yml` and `.env.example`. They are intentionally weak, local, and documented.
+- Findings that require the database schema owner or superuser, which the [threat model](/docs/security/threat-model) treats as trusted.
+- Prompt injection that the content analyzer does not flag. Detection is advisory and documented as incomplete; report it as a detection improvement instead.
+- Issues in third-party dependencies without a demonstrated impact on AgentShield.
+- Denial of service through volume against an unprotected development deployment.
+
+## Coordinated disclosure
+
+Please give the maintainers reasonable time to investigate and release a fix before disclosing publicly. While testing, avoid accessing data that is not yours and avoid degrading services for others. Test against your own local deployment whenever possible.
+
+## For contributors
+
+Security-relevant changes should include tests that fail if the protection regresses. See [Reporting vulnerabilities](/docs/contributing/reporting-vulnerabilities) and the [contribution guidelines](/docs/contributing/guidelines).

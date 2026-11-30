@@ -1,0 +1,19 @@
+{
+  "title": "Security",
+  "icon": "ShieldCheck",
+  "pages": [
+    "index",
+    "threat-model",
+    "security-architecture",
+    "authentication-and-authorization",
+    "request-integrity",
+    "replay-protection",
+    "ssrf-protection",
+    "secret-detection",
+    "prompt-injection-analysis",
+    "credential-management",
+    "auditability",
+    "best-practices",
+    "disclosure-policy"
+  ]
+}

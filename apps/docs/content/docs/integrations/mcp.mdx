@@ -1,0 +1,121 @@
+---
+title: Model Context Protocol (MCP)
+description: Expose gateway-enforced tools to any MCP host over stdio with GatewayMCPServer. Tools are names; every tools/call goes through AgentShield.
+---
+
+`GatewayMCPServer` is a minimal MCP server whose `tools/call` handler only forwards to the AgentShield gateway. Tools are names, not functions. A name that was not listed is a protocol error and nothing runs locally.
+
+## Supported protocol surface
+
+| Method | Behavior |
+| --- | --- |
+| `initialize` | Returns protocol version `2024-11-05`, `capabilities.tools.listChanged: false`, server `agentshield-gateway` `0.1.0` |
+| `tools/list` | One descriptor per configured name, requiring a `resource` string |
+| `ping` | Empty result |
+| `tools/call` | Forwards to `client.call_tool` |
+| anything else | JSON-RPC `-32601 method not found` |
+
+Notifications (messages without an `id`) receive no response. Messages use `Content-Length` framing on stdin and stdout, at most 1 MiB each.
+
+## Run the server
+
+<Tabs items={['Bash', 'PowerShell']}>
+<Tab value="Bash">
+
+```bash
+python -m pip install "cryptography>=43,<47"
+export PYTHONPATH="sdk/python:integrations/mcp"
+export AGENTSHIELD_GATEWAY="http://127.0.0.1:8081"
+export AGENTSHIELD_AGENT_ID="<agent-uuid>"
+export AGENTSHIELD_ORGANIZATION_ID="<organization-uuid>"
+export AGENTSHIELD_SEED_FILE="$HOME/.agentshield/agent.seed"
+export AGENTSHIELD_TOOLS="sample.echo,http.request"
+python -m agentshield_mcp
+```
+
+</Tab>
+<Tab value="PowerShell">
+
+```powershell
+python -m pip install "cryptography>=43,<47"
+$env:PYTHONPATH = "sdk/python;integrations/mcp"
+$env:AGENTSHIELD_GATEWAY = "http://127.0.0.1:8081"
+$env:AGENTSHIELD_AGENT_ID = "<agent-uuid>"
+$env:AGENTSHIELD_ORGANIZATION_ID = "<organization-uuid>"
+$env:AGENTSHIELD_SEED_FILE = "$env:USERPROFILE\.agentshield\agent.seed"
+$env:AGENTSHIELD_TOOLS = "sample.echo,http.request"
+python -m agentshield_mcp
+```
+
+</Tab>
+</Tabs>
+
+| Variable | Required | Meaning |
+| --- | --- | --- |
+| `AGENTSHIELD_GATEWAY` | yes | Gateway origin |
+| `AGENTSHIELD_AGENT_ID` | yes | Registered agent id |
+| `AGENTSHIELD_ORGANIZATION_ID` | yes | The agent's organization |
+| `AGENTSHIELD_SEED_FILE` | yes | Path to the 32-byte seed. Read once at startup |
+| `AGENTSHIELD_TOOLS` | no | Comma-separated tool names. Defaults to `sample.echo` |
+
+The process exits with a message naming any missing required variable.
+
+## Configure an MCP host
+
+Point your host at the module as a stdio server. The exact configuration format depends on the host; the command and environment are:
+
+```json
+{
+  "command": "python",
+  "args": ["-m", "agentshield_mcp"],
+  "env": {
+    "PYTHONPATH": "/path/to/AgentShield/sdk/python:/path/to/AgentShield/integrations/mcp",
+    "AGENTSHIELD_GATEWAY": "http://127.0.0.1:8081",
+    "AGENTSHIELD_AGENT_ID": "<agent-uuid>",
+    "AGENTSHIELD_ORGANIZATION_ID": "<organization-uuid>",
+    "AGENTSHIELD_SEED_FILE": "/path/to/agent.seed",
+    "AGENTSHIELD_TOOLS": "http.request"
+  }
+}
+```
+
+## Calling a tool
+
+`tools/call` arguments map to the gateway like the LangGraph node:
+
+```json
+{
+  "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+  "params": {
+    "name": "http.request",
+    "arguments": {
+      "operation": "http.get",
+      "resource": "https://api.github.com/repos/octo/hello",
+      "headers": { "Accept": "application/json" }
+    }
+  }
+}
+```
+
+- `resource` is required and removed from the arguments.
+- `operation` is optional, defaults to the tool name, and is removed from the arguments.
+- Everything else is sent as `arguments`.
+
+## Results
+
+| Outcome | MCP result |
+| --- | --- |
+| `allow` and executed | `content: [{type: "text", text: <execute result JSON>}]`, `isError: false` |
+| `deny`, `require_approval` | `isError: true`, text `{"outcome", "decision_id", "reason"}` |
+| Gateway error | `isError: true`, text `{"error", "message"}` |
+| Unknown tool name, missing `resource`, bad params | JSON-RPC error `-32602` |
+
+The server does not wait for approval. A held call is reported immediately.
+
+## Security notes
+
+- Tool descriptors say "Authorized only through the AgentShield gateway." Hosts cannot attach a handler, and the server rejects any tool definition that is not a plain string name.
+- The seed file is read once and kept in the client. Restrict its permissions.
+- An MCP host that also connects to other, unprotected servers can still reach tools through them. Route sensitive capabilities only through AgentShield.
+
+<Sources paths={['integrations/mcp/agentshield_mcp/server.py', 'integrations/mcp/agentshield_mcp/__main__.py', 'integrations/mcp/README.md', 'tests/test_mcp_gateway.py']} />

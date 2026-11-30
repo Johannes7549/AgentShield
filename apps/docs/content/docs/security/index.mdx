@@ -1,0 +1,60 @@
+---
+title: Security Overview
+description: What AgentShield enforces, the assumptions it makes, and how the security documentation is organized.
+---
+
+AgentShield treats an agent as a principal that can be wrong, compromised, or misleading. Safety is a property of the gateway and the policy store, not of the model. This section describes the controls in detail, the threats they address, and the limits of each.
+
+## Security properties
+
+<Guarantees
+  provides={[
+    'Every agent request is authenticated with an Ed25519 signature over its raw body, a 60-second timestamp, and a single-use nonce.',
+    'Every authenticated request produces exactly one recorded decision: allow, deny, or require_approval. Unmatched actions are denied.',
+    'An error at any stage is a deny or an error response. No path defaults to allow.',
+    'Tools run only through registered gateway adapters, at most once per decision, with arguments bound by hash.',
+    'Held actions run only after a human approver releases the exact request body, once, within 15 minutes.',
+    'Agents cannot approve their own actions or reach management routes; humans cannot act as agents.',
+    'Decisions, executions, approvals, and administrative changes are appended to a per-organization hash chain.',
+    'Production mode requires a database role subject to row level security.',
+  ]}
+  excludes={[
+    'Preventing a model from being prompt-injected. AgentShield limits what an injected agent can do and flags suspicious content.',
+    'Judging whether content is safe. Detection findings are advice and can miss paraphrases.',
+    'The authorization of the external APIs behind adapters. They still enforce their own permissions.',
+    'Protection against a database superuser who rewrites rows and every external copy of the audit head.',
+    'Secrecy of an agent seed once the agent host is compromised. Rotate or revoke the credential.',
+  ]}
+/>
+
+## How the gateway responds to attacks
+
+<SecurityScenarios />
+
+## Defense in depth
+
+| Layer | Control | Page |
+| --- | --- | --- |
+| Identity | Ed25519 body signatures, nonce reservation, clock window | [Request integrity](/docs/security/request-integrity), [Replay protection](/docs/security/replay-protection) |
+| Authorization | Deterministic policy with deny precedence and default deny | [Authentication and authorization](/docs/security/authentication-and-authorization) |
+| Human oversight | Hash-bound, expiring, single-use approvals | [Human approvals](/docs/fundamentals/human-approvals) |
+| Execution | Adapter registry, argument binding, at-most-once claims, deadlines, circuits | [Tool execution lifecycle](/docs/fundamentals/tool-execution-lifecycle) |
+| Egress | Host allow-list, post-DNS address checks, no redirects, injected credentials | [SSRF protection](/docs/security/ssrf-protection) |
+| Content | Advisory prompt injection and secret detection | [Prompt injection analysis](/docs/security/prompt-injection-analysis), [Secret detection](/docs/security/secret-detection) |
+| Data | Redaction, hashing, RLS, append-only triggers | [Credential management](/docs/security/credential-management) |
+| Evidence | Hash chain, head exports, hash-verified evidence bundles | [Auditability](/docs/security/auditability) |
+| Platform | Non-root read-only containers, restricted pods, default-deny network policy, signed images | [Security architecture](/docs/security/security-architecture) |
+
+## Read next
+
+<Cards>
+  <Card title="Threat model" href="/docs/security/threat-model">
+    Assets, adversaries, and the assumptions behind every control.
+  </Card>
+  <Card title="Security best practices" href="/docs/security/best-practices">
+    A checklist for deploying and operating AgentShield safely.
+  </Card>
+  <Card title="Disclosure policy" href="/docs/security/disclosure-policy">
+    How to report a vulnerability.
+  </Card>
+</Cards>

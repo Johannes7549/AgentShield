@@ -1,0 +1,33 @@
+---
+title: Gateway API
+description: Complete reference for the AgentShield runtime gateway. Health probes, authorize, and execute.
+---
+
+The gateway API is called by agents through an SDK. Runtime routes require the four `X-AgentShield-*` signature headers; a human `Authorization` header is refused. Base URL in local development: `http://127.0.0.1:8081`.
+
+<Callout type="warn" title="Signing is required">
+  `curl` examples show the shape of each request. Runtime requests must be signed over the exact body bytes, so produce them with the [Python](/docs/integrations/python-sdk) or [TypeScript](/docs/integrations/typescript-sdk) SDK, or an implementation of the [signing input](/docs/fundamentals/request-signing).
+</Callout>
+
+## Health
+
+<ApiReference spec="gateway" tags={['Health']} />
+
+## Authorize
+
+Authenticates the agent, applies budgets, evaluates policy, and records exactly one decision. `allow` does not execute anything. A `deny` is returned with HTTP 403 and the recorded decision as the body.
+
+<ApiOperation spec="gateway" operationId="authorizeToolCall" />
+
+## Execute
+
+Runs an allowed decision, or an approved `require_approval` decision, through its registered adapter at most once.
+
+<ApiOperation spec="gateway" operationId="executeToolCall" />
+
+## Related
+
+<Cards>
+  <Card title="Tool execution guide" href="/docs/api-reference/tool-execution" />
+  <Card title="Error responses" href="/docs/api-reference/errors" />
+</Cards>

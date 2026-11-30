@@ -1,0 +1,83 @@
+---
+title: Deployment Overview
+description: Plan an AgentShield deployment. Components to run, data stores to provide, deployment options, and the path from a workstation to production.
+---
+
+AgentShield is self-hosted. You run five application processes and provide four data stores. This section covers every way to deploy them and how to harden each.
+
+## What you run
+
+| Process | Scales | State | Exposed to |
+| --- | --- | --- | --- |
+| Gateway | Horizontally, stateless | None (PostgreSQL, Redis) | Agents |
+| Control plane | Horizontally, stateless | None (PostgreSQL) | Dashboard, automation |
+| Dashboard | Horizontally, stateless | None | Operators' browsers |
+| Intelligence engine | Horizontally, stateless | None | Gateway only |
+| Event relay | **One replica** | None (PostgreSQL outbox) | Monitoring only |
+
+## What you provide
+
+| Store | Version used in development | Production notes |
+| --- | --- | --- |
+| PostgreSQL | 16 | Managed service recommended. Apply all migrations; connect services as `agentshield_app` |
+| Redis | 7 | Nonces and budgets. Persistence or replication appropriate to the replay window |
+| NATS with JetStream | 2.10 | `tls://` required in production for non-loopback servers |
+| S3-compatible storage | MinIO | Private bucket for evidence; TLS required for non-loopback endpoints |
+| SMTP (optional) | Mailpit | `smtps://` or `require_tls=true` in production |
+
+## Deployment options
+
+<Cards>
+  <Card title="Docker Compose" href="/docs/self-hosting/docker-compose">
+    One command for a workstation or CI: data services, applications, and observability profiles.
+  </Card>
+  <Card title="Kubernetes" href="/docs/self-hosting/kubernetes">
+    Kustomize base and overlays with restricted pods and default-deny networking.
+  </Card>
+  <Card title="From source" href="/docs/contributing/local-setup">
+    Run each process directly for development.
+  </Card>
+</Cards>
+
+## Path to production
+
+<Steps>
+<Step>
+
+**Evaluate locally** with [Docker Compose](/docs/self-hosting/docker-compose) and the [Quickstart](/docs/quickstart).
+
+</Step>
+<Step>
+
+**Provision data stores** with TLS: [PostgreSQL](/docs/self-hosting/postgresql), Redis, [NATS JetStream](/docs/self-hosting/nats-jetstream), and [object storage](/docs/self-hosting/minio).
+
+</Step>
+<Step>
+
+**Configure services** with [environment variables](/docs/self-hosting/environment-variables) and `AGENTSHIELD_ENV=production`, which enforces the secure settings. See [Configuration](/docs/self-hosting/configuration).
+
+</Step>
+<Step>
+
+**Deploy** with the [Kubernetes production overlay](/docs/self-hosting/kubernetes) using signed, digest-pinned images.
+
+</Step>
+<Step>
+
+**Harden and operate** with the [production checklist](/docs/self-hosting/production), [monitoring](/docs/operations/monitoring), and [backups](/docs/self-hosting/backup-and-recovery).
+
+</Step>
+</Steps>
+
+## Network exposure
+
+| Port | Service | Who should reach it |
+| --- | --- | --- |
+| 8081 | Gateway API | Agents, through TLS termination |
+| 8080 | Control plane API | The dashboard, and automation through TLS termination |
+| 3000 | Dashboard | Operators, through TLS termination |
+| 8082 | Intelligence engine | The gateway only |
+| 8083 | Event relay health and metrics | Orchestrator probes and Prometheus |
+| 9080–9082 | Metrics | Prometheus only |
+
+Every service binds `127.0.0.1` by default when run from source. Images bind all interfaces inside the container; Compose publishes only to loopback.
