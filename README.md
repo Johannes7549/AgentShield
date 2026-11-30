@@ -1,5 +1,7 @@
 # AgentShield
 
+**Documentation: [agentshield-docs.vercel.app](https://agentshield-docs.vercel.app)**
+
 AgentShield is a security and reliability layer for autonomous agents. Tool calls are authenticated, authorized, and recorded outside the agent that requested them. This repository implements that path for registered agents, the `sample.echo` adapter, and an `http.request` adapter that reaches only configured hosts, injects their credentials, and refuses internal networks. Owners can rotate, suspend, and revoke credentials. An approver can approve or reject a pending request, and the gateway consumes an approval once. Signed calls are counted against request, tool-call, and token budgets. Repeated adapter failures open a circuit. Oversized arguments and a burst of denies open incidents that an auditor can list. An owner or admin can run a chaos scenario, and a missing observation is stored as a failure. Python and TypeScript clients sign the request. LangGraph, LangChain, CrewAI, and MCP send every tool call through those clients and cannot run a tool locally.
 
 The control plane and gateway answer liveness. Readiness is 200 only when their databases answer. The dashboard is an operations console: after sign-in it streams events, lists approvals with the request under review, and lets an operator approve or reject, register, suspend, resume, and revoke agents, edit policies, run chaos scenarios, and manage members. It shows each person only what their role may do. `AGENTSHIELD_ENV=production` requires `DATABASE_URL` to use the `agentshield_app` role.
@@ -10,7 +12,7 @@ The control plane and gateway answer liveness. Readiness is 200 only when their 
 apps/control-plane          NestJS management API
 apps/dashboard              Next.js operations console
 apps/intelligence-engine    Python content analysis: prompt injection and secret leaks
-apps/docs                   Documentation site (Next.js + Fumadocs). Standalone, not a workspace
+apps/docs                   Documentation site (Next.js + Fumadocs), deployed at agentshield-docs.vercel.app
 runtime/gateway             Go enforcement process and tool adapters
 runtime/policy-engine       Deterministic allow, deny, and require_approval
 runtime/identity            Ed25519 request signatures
