@@ -5,6 +5,7 @@ import { useState } from "react";
 import { describeError, getJson, sendJson } from "../lib/api";
 import { can } from "../lib/permissions";
 import type { Agent, Alert, Page, Role } from "../lib/types";
+import { EvidenceList } from "./evidence";
 import { Badge, Button, Empty, Mono, Notice, Panel, shortId, when } from "./ui";
 
 const FILTERS = ["open", "acknowledged", "resolved", "all"] as const;
@@ -14,7 +15,9 @@ export function Alerts({ agents, role }: { agents: Agent[]; role?: Role }) {
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState<Filter>("open");
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const [evidenceFor, setEvidenceFor] = useState<string | null>(null);
   const manage = can(role, "alerts.manage");
+  const readsEvidence = can(role, "evidence.read");
   const alerts = useQuery({
     queryKey: ["alerts", filter],
     queryFn: () => getJson<Page<Alert>>(filter === "all" ? "/alerts" : `/alerts?status=${filter}`),
@@ -59,6 +62,7 @@ export function Alerts({ agents, role }: { agents: Agent[]; role?: Role }) {
             paths?: string[];
             excerpt?: string;
             ruleset?: string;
+            execution_id?: string;
           };
           return (
             <li key={alert.id} className="rounded border border-line bg-ink p-4">
@@ -88,8 +92,14 @@ export function Alerts({ agents, role }: { agents: Agent[]; role?: Role }) {
                     </blockquote>
                   ) : null}
                 </div>
+                <div className="flex flex-wrap gap-2">
+                  {readsEvidence && evidence.execution_id ? (
+                    <Button onClick={() => setEvidenceFor(evidenceFor === alert.id ? null : alert.id)}>
+                      {evidenceFor === alert.id ? "Hide evidence" : "Evidence"}
+                    </Button>
+                  ) : null}
                 {manage && alert.status !== "resolved" ? (
-                  <div className="flex gap-2">
+                  <>
                     {alert.status === "open" ? (
                       <Button disabled={change.isPending} onClick={() => change.mutate({ id: alert.id, status: "acknowledged" })}>
                         Acknowledge
@@ -98,9 +108,15 @@ export function Alerts({ agents, role }: { agents: Agent[]; role?: Role }) {
                     <Button tone="accent" disabled={change.isPending} onClick={() => change.mutate({ id: alert.id, status: "resolved" })}>
                       Resolve
                     </Button>
-                  </div>
+                  </>
                 ) : null}
+                </div>
               </div>
+              {evidenceFor === alert.id && evidence.execution_id ? (
+                <div className="mt-3">
+                  <EvidenceList executionId={evidence.execution_id} />
+                </div>
+              ) : null}
             </li>
           );
         })}

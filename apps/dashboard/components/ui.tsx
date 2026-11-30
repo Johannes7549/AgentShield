@@ -112,6 +112,7 @@ const badgeTones: Record<string, string> = {
   error: "border-rose-400/50 text-rose-300",
   expired: "border-line text-muted",
   invited: "border-sky-400/50 text-sky-300",
+  verified: "border-emerald-400/50 text-emerald-300",
   temporary_password: "border-amber-400/50 text-amber-300",
 };
 

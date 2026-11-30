@@ -18,6 +18,10 @@ import { ChaosService } from "./chaos/chaos.service";
 import { CHAOS_RUNNER, GoChaosRunner } from "./chaos/runner";
 import { APP_CONFIG, loadConfig, type AppConfig } from "./config/configuration";
 import { MAILER, SmtpMailer } from "./mail/mailer";
+import { EvidenceController } from "./evidence/evidence.controller";
+import { EvidenceService, OBJECT_READER } from "./evidence/evidence.service";
+import { MinioReader } from "./evidence/minio-reader";
+import { MetricsController } from "./metrics/metrics.controller";
 import { InvitationsController } from "./invitations/invitations.controller";
 import { DATABASE_POOL, DatabaseLifecycle, createPool } from "./db/database";
 import { OrganizationInterceptor } from "./db/organization.interceptor";
@@ -45,11 +49,18 @@ import { TracingInterceptor } from "./telemetry/tracing.interceptor";
     MembersController,
     InvitationsController,
     AlertsController,
+    EvidenceController,
+    MetricsController,
   ],
   providers: [
     {
       provide: APP_CONFIG,
       useFactory: () => loadConfig(process.env),
+    },
+    {
+      provide: OBJECT_READER,
+      inject: [APP_CONFIG],
+      useFactory: (config: AppConfig) => (config.minio ? new MinioReader(config.minio) : null),
     },
     {
       provide: MAILER,
@@ -74,6 +85,7 @@ import { TracingInterceptor } from "./telemetry/tracing.interceptor";
     ChaosService,
     MembersService,
     AlertsService,
+    EvidenceService,
     GoChaosRunner,
     { provide: CHAOS_RUNNER, useExisting: GoChaosRunner },
     { provide: APP_FILTER, useClass: ApiExceptionFilter },

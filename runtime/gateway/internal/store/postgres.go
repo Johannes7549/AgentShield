@@ -340,7 +340,9 @@ func (p *Postgres) complete(ctx context.Context, call authz.Executable, outcome 
 	occurred := time.Now().UTC().Truncate(time.Microsecond)
 	tag, err := tx.Exec(ctx, `
 		UPDATE executions
-		SET status = 'completed', ended_at = $3, metadata = $4::jsonb
+		SET status = 'completed', ended_at = $3,
+		    -- Keep when the tool was dispatched: reliability latency is measured from it.
+		    metadata = $4::jsonb || jsonb_build_object('dispatched_at', metadata->'dispatched_at')
 		WHERE organization_id = $1 AND id = $2 AND status = 'running' AND metadata ? 'dispatched_at'`,
 		call.OrganizationID, call.ExecutionID, occurred, string(redacted))
 	if err != nil {

@@ -96,6 +96,33 @@ export interface Alert {
   created_at: string;
 }
 
+export interface EvidenceRecord {
+  id: string;
+  event_id: string;
+  execution_id: string | null;
+  event_type: string;
+  sha256: string;
+  size_bytes: number;
+  created_at: string;
+}
+
+export interface ToolReliability {
+  tool_name: string;
+  completed: number;
+  failed: number;
+  failures: Record<string, number>;
+  success_rate: number | null;
+  latency_ms_avg: number | null;
+  latency_ms_max: number | null;
+}
+
+export interface ReliabilitySummary {
+  window_minutes: number;
+  computed_until: string | null;
+  tools: ToolReliability[];
+  series: { minute: string; completed: number; failed: number }[];
+}
+
 export interface CurrentSession {
   user_id: string;
   email: string;

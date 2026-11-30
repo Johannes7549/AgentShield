@@ -15,3 +15,4 @@
 - [0013 Phase 6 operations](0013-phase-6-operations.md)
 - [0014 Phase 7 tool adapters](0014-phase-7-tool-adapters.md)
 - [0015 Phase 8 content analysis](0015-phase-8-content-analysis.md)
+- [0016 Phase 9 event pipeline](0016-phase-9-event-pipeline.md)

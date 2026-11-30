@@ -8,6 +8,9 @@ These OpenAPI documents are the target contract. Implementation status is separa
 | `GET /health/ready` | control plane, gateway | Implemented. 200 when dependencies answer, otherwise 503 |
 | `GET /health/ready` | intelligence | Implemented. 200 once the ruleset is loaded |
 | `POST /v1/analyze`, `GET /v1/rules` | intelligence | Implemented. Bearer token required when `INTELLIGENCE_TOKEN` is set |
+| `GET /api/v1/evidence`, `GET /api/v1/evidence/{evidenceId}` | control plane | Implemented for owner, admin, and auditor. The bundle is returned only when its SHA-256 still matches. Every read is audited |
+| `GET /api/v1/metrics/reliability` | control plane | Implemented for owner, admin, auditor, and operator. Per-tool calls, failures, success rate, and latency from the relay's minute rows |
+| `GET /health/live`, `GET /health/ready` | event relay | Implemented. Readiness reports the outbox backlog |
 | `GET /api/v1/alerts`, `PATCH /api/v1/alerts/{alertId}` | control plane | Implemented. List for owner, admin, and auditor. Acknowledge or resolve for owner and admin |
 | `GET /api/health` | dashboard | Implemented, shell status |
 | `POST /api/v1/sessions` | control plane | Implemented for a bootstrapped or added user |

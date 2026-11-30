@@ -15,7 +15,9 @@ export type Capability =
   | "audit.read"
   | "members.manage"
   | "alerts.read"
-  | "alerts.manage";
+  | "alerts.manage"
+  | "evidence.read"
+  | "metrics.read";
 
 const RULES: Record<Capability, readonly Role[]> = {
   "agents.register": ["owner", "admin", "operator"],
@@ -29,6 +31,8 @@ const RULES: Record<Capability, readonly Role[]> = {
   "members.manage": ["owner", "admin"],
   "alerts.read": ["owner", "admin", "auditor"],
   "alerts.manage": ["owner", "admin"],
+  "evidence.read": ["owner", "admin", "auditor"],
+  "metrics.read": ["owner", "admin", "auditor", "operator"],
 };
 
 export function can(role: Role | undefined, capability: Capability): boolean {

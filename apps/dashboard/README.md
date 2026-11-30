@@ -12,13 +12,13 @@ The console is at `http://127.0.0.1:3000`. Sign in with a control-plane user. `C
 
 | Section | What it does |
 | --- | --- |
-| Overview | Active agents, waiting approvals, open incidents, and the event mix. Events stream from `GET /api/v1/events/stream`. If the stream drops, the console falls back to polling every five seconds. |
+| Overview | Active agents, waiting approvals, open incidents, tool reliability for the last hour, and the event mix. Events stream from `GET /api/v1/events/stream`. If the stream drops, the console falls back to polling every five seconds. |
 | Approvals | Pending requests with the tool, operation, resource, redacted arguments, policy reason, and expiry. Approve asks for confirmation. Recent decisions are listed below. |
 | Agents | Register a public key, rotate it, suspend, resume, or revoke. Revoke asks for confirmation because it cannot be undone. |
 | Policies | Read a policy's current document, edit it as JSON, and save a new version, or create a policy for the organization or one agent. The editor checks the lists before sending, and the control plane checks again. |
 | Chaos | Run a catalog scenario against the gateway and read recent results. |
 | Audit | The latest audit links, and an export of the head. |
-| Alerts | Content the intelligence engine flagged, with the rule, agent, tool call, JSON path, and a short excerpt. Owners and admins acknowledge or resolve. Auditors read. |
+| Alerts | Content the intelligence engine flagged, with the rule, agent, tool call, JSON path, and a short excerpt. Owners and admins acknowledge or resolve. Auditors read. Evidence opens the bundle the relay stored, after the control plane checks its hash. |
 | Members | Owners and admins add people, change roles, and disable or enable access. With mail configured, a new member gets an emailed link and the list shows them as invited until they use it, with a resend button. Without mail, their temporary password is shown once. |
 | Account | Your name, role, and session expiry, and a password change that signs out your other sessions. |
 

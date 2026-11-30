@@ -12,6 +12,9 @@ const APPEND_ONLY: [table: string, trigger: string][] = [
 
 // Children before parents.
 const ORGANIZATION_TABLES = [
+  "evidence_objects",
+  "audit_head_exports",
+  "reliability_metrics",
   "audit_chain",
   "audit_chain_heads",
   "security_events",

@@ -37,9 +37,24 @@ docker compose up -d
 docker compose ps
 ```
 
-Published ports bind to `127.0.0.1`. The database user, Redis, NATS, and MinIO use the development defaults in `.env.example`. Those values are not for any other environment. Postgres applies every file in `infrastructure/docker/postgres/migrations/` in lexical order when the data volume is created. An existing volume does not pick up a new file. Apply `0002_user_sessions.sql` through `0005_invitations.sql` with `psql` if `schema_migrations` does not list them. Each file is safe to run twice. The control plane also inserts any missing catalog scenario when an experiment starts. Reset the volume with `docker compose down -v` only when you can lose the local data.
+Published ports bind to `127.0.0.1`. The database user, Redis, NATS, and MinIO use the development defaults in `.env.example`. Those values are not for any other environment. Postgres applies every file in `infrastructure/docker/postgres/migrations/` in lexical order when the data volume is created. An existing volume does not pick up a new file. Apply `0002_user_sessions.sql` through `0006_event_pipeline.sql` with `psql` if `schema_migrations` does not list them. Each file is safe to run twice. The control plane also inserts any missing catalog scenario when an experiment starts. Reset the volume with `docker compose down -v` only when you can lose the local data.
 
 Mailpit catches local mail. With `SMTP_URL=smtp://127.0.0.1:1025` on the control plane, member invitations are emailed and appear at `http://127.0.0.1:8025`. Nothing is delivered outside your machine. Without `SMTP_URL`, a new member gets a one-time temporary password and must replace it at first sign-in.
+
+### Event relay
+
+The event relay publishes every committed security event to NATS JetStream, writes evidence bundles for flagged content and failed tool runs to MinIO, and computes per-minute tool reliability.
+
+```powershell
+$env:DATABASE_URL = "postgres://agentshield:agentshield@127.0.0.1:5432/agentshield?sslmode=disable"
+$env:NATS_URL = "nats://127.0.0.1:4222"
+$env:MINIO_ENDPOINT = "127.0.0.1:9000"
+$env:MINIO_ROOT_USER = "agentshield"
+$env:MINIO_ROOT_PASSWORD = "agentshield-dev-only"
+go run ./runtime/gateway/cmd/event-relay
+```
+
+It listens on `127.0.0.1:8083` for `/health/live` and `/health/ready`, which reports the outbox backlog. Events wait in PostgreSQL while it is stopped and go out when it starts. Subscribe to `agentshield.events.<organization>.<event type>` on stream `AGENTSHIELD_EVENTS`. Give the control plane the same `MINIO_*` variables to read evidence in the console. See `docs/adr/0016-phase-9-event-pipeline.md`.
 
 MinIO's evidence bucket is `agentshield-evidence`. The server image is `cgr.dev/chainguard/minio` because the upstream `minio/minio` image is no longer published for anonymous pulls. After Compose starts that image, the console is at `http://127.0.0.1:9001`.
 
