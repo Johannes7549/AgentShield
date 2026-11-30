@@ -4,7 +4,24 @@
   "private": true,
   "type": "module",
   "description": "AgentShield TypeScript client. Signs the raw body and sends it to the gateway.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
     "test": "tsx --test src/json.test.ts src/signing.test.ts src/client.test.ts",
     "lint": "tsc --noEmit"
   },

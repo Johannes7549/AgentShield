@@ -234,7 +234,10 @@ export class Client {
 }
 
 const fetchTransport: Transport = async (url, body, headers) => {
-  const response = await fetch(url, { method: "POST", body, headers, redirect: "error" });
+  // A Uint8Array view of the same bytes. Newer @types/node no longer accepts
+  // Buffer<ArrayBufferLike> as a fetch body; the bytes on the wire are unchanged.
+  const bytes = new Uint8Array(body.buffer, body.byteOffset, body.byteLength) as Uint8Array<ArrayBuffer>;
+  const response = await fetch(url, { method: "POST", body: bytes, headers, redirect: "error" });
   return { status: response.status, body: Buffer.from(await response.arrayBuffer()) };
 };
 
