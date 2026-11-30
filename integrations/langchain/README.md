@@ -2,6 +2,14 @@
 
 Status: implemented.
 
+## Install
+
+From the repository root:
+
+```powershell
+python -m pip install ./sdk/python ./integrations/langchain
+```
+
 `GatewayTool` is a LangChain `BaseTool` with no local function. When a LangChain or LangGraph agent calls it, the call goes through `authorize` and `execute` on the AgentShield gateway. Policy, approval, budgets, content analysis, and the audit chain all apply, and the tool runs only in a gateway adapter.
 
 ```python

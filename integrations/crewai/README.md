@@ -2,6 +2,14 @@
 
 Status: implemented.
 
+## Install
+
+From the repository root:
+
+```powershell
+python -m pip install ./sdk/python ./integrations/crewai
+```
+
 `GatewayCrewTool` is a CrewAI `BaseTool` with no local function. When an agent in a crew uses it, the call goes through `authorize` and `execute` on the AgentShield gateway. Policy, approval, budgets, content analysis, and the audit chain all apply, and the tool runs only in a gateway adapter.
 
 ```python

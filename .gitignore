@@ -16,6 +16,9 @@ coverage/
 
 # Python
 __pycache__/
+*.egg-info/
+sdk/python/build/
+integrations/*/build/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/

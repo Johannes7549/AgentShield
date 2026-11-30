@@ -15,7 +15,7 @@ python -m pip install cryptography
 $env:PYTHONPATH = "sdk/python"
 ```
 
-The gateway still executes only `sample.echo`. Any other tool comes back as HTTP 501 from the gateway.
+The gateway runs `sample.echo` and, when `GATEWAY_TOOLS_CONFIG` enables it, `http.request`. A tool with no adapter returns HTTP 501.
 
 ## Framework tools
 
