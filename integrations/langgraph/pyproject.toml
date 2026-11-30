@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentshield-langgraph"
+version = "0.1.0"
+description = "LangGraph node that sends every tool call through the AgentShield gateway."
+requires-python = ">=3.11"
+dependencies = [
+  "agentshield-sdk>=0.1.0",
+]
+
+[tool.setuptools]
+packages = ["agentshield_langgraph"]

@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentshield-mcp"
+version = "0.1.0"
+description = "MCP stdio server whose tools/call only forwards to the AgentShield gateway."
+requires-python = ">=3.11"
+dependencies = [
+  "agentshield-sdk>=0.1.0",
+]
+
+[tool.setuptools]
+packages = ["agentshield_mcp"]
+
+[project.scripts]
+agentshield-mcp = "agentshield_mcp.__main__:main"

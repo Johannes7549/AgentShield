@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentshield-crewai"
+version = "0.1.0"
+description = "CrewAI tools backed by the AgentShield gateway. No local function can be attached."
+requires-python = ">=3.11"
+dependencies = [
+  "agentshield-sdk>=0.1.0",
+  "crewai>=0.100",
+]
+
+[tool.setuptools]
+packages = ["agentshield_crewai"]

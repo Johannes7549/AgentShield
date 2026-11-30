@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentshield-langchain"
+version = "0.1.0"
+description = "LangChain tools backed by the AgentShield gateway. No local function can be attached."
+requires-python = ">=3.11"
+dependencies = [
+  "agentshield-sdk>=0.1.0",
+  "langchain-core>=0.3",
+]
+
+[tool.setuptools]
+packages = ["agentshield_langchain"]
