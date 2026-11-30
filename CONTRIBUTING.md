@@ -22,7 +22,7 @@ On a Unix shell, `make test` and `make lint` run the same suites. Go 1.23 or new
 
 ## Security reports
 
-Do not open a public issue for a vulnerability. Report it privately to the maintainers. A public contact address will be added before the first release. Until then, there is no supported production deployment.
+Do not open a public issue for a vulnerability. Report it privately through GitHub's [private vulnerability reporting](https://github.com/Johannes7549/AgentShield/security/advisories/new). See `SECURITY.md`.
 
 ## Scope of a pull request
 
