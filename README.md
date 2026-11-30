@@ -1,6 +1,6 @@
 # AgentShield
 
-AgentShield is a security and reliability layer for autonomous agents. Tool calls are authenticated, authorized, and recorded outside the agent that requested them. This repository implements that path for registered agents, the `sample.echo` adapter, and an `http.request` adapter that reaches only configured hosts, injects their credentials, and refuses internal networks. Owners can rotate, suspend, and revoke credentials. An approver can approve or reject a pending request, and the gateway consumes an approval once. Signed calls are counted against request, tool-call, and token budgets. Repeated adapter failures open a circuit. Oversized arguments and a burst of denies open incidents that an auditor can list. An owner or admin can run a chaos scenario, and a missing observation is stored as a failure. Python and TypeScript clients sign the request. LangGraph and MCP forward tool calls through those clients and cannot run a tool locally. LangChain and CrewAI are not integrated.
+AgentShield is a security and reliability layer for autonomous agents. Tool calls are authenticated, authorized, and recorded outside the agent that requested them. This repository implements that path for registered agents, the `sample.echo` adapter, and an `http.request` adapter that reaches only configured hosts, injects their credentials, and refuses internal networks. Owners can rotate, suspend, and revoke credentials. An approver can approve or reject a pending request, and the gateway consumes an approval once. Signed calls are counted against request, tool-call, and token budgets. Repeated adapter failures open a circuit. Oversized arguments and a burst of denies open incidents that an auditor can list. An owner or admin can run a chaos scenario, and a missing observation is stored as a failure. Python and TypeScript clients sign the request. LangGraph, LangChain, CrewAI, and MCP send every tool call through those clients and cannot run a tool locally.
 
 The control plane and gateway answer liveness. Readiness is 200 only when their databases answer. The dashboard is an operations console: after sign-in it streams events, lists approvals with the request under review, and lets an operator approve or reject, register, suspend, resume, and revoke agents, edit policies, run chaos scenarios, and manage members. It shows each person only what their role may do. `AGENTSHIELD_ENV=production` requires `DATABASE_URL` to use the `agentshield_app` role.
 
@@ -17,12 +17,13 @@ sdk/python                  Python client. Signs the raw body it sends
 sdk/typescript              TypeScript client. Same signing input
 integrations/langgraph      LangGraph node that calls the Python client
 integrations/mcp            MCP server that calls the Python client
+integrations/langchain      LangChain tools that call the Python client
+integrations/crewai         CrewAI tools that call the Python client
 examples/sample-agent       Demonstration that uses the Python client
 docs                        Architecture, security model, ADRs, OpenAPI
 infrastructure/docker       Compose and the PostgreSQL migration
 ```
 
-LangChain, CrewAI, and the chaos harness do not intercept tool calls.
 
 ## Decisions
 
@@ -98,7 +99,7 @@ go run ./runtime/gateway/cmd/gateway
 
 Set `GATEWAY_TOOLS_CONFIG` to a tools file such as `docs/examples/gateway-tools.json` to enable `http.request`. `runtime/gateway/README.md` describes the file and the adapter's limits.
 
-`examples/sample-agent/` uses the Python SDK to call `sample.echo`. `integrations/langgraph` and `integrations/mcp` are the framework entry points. Both call the SDK and refuse a local tool function.
+`examples/sample-agent/` uses the Python SDK to call `sample.echo`. `integrations/langgraph`, `integrations/langchain`, `integrations/crewai`, and `integrations/mcp` are the framework entry points. All of them call the SDK and refuse a local tool function.
 
 ```powershell
 $env:PYTHONPATH = "apps/intelligence-engine"

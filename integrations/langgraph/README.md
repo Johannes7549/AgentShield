@@ -6,7 +6,7 @@ Status: implemented.
 
 A call must include `resource` in its arguments. `operation` defaults to the tool name. `deny` and `require_approval` become an error tool message. The node does not call execute for those outcomes, because `call_tool` stops first.
 
-This is not a LangChain tool wrapper. LangChain and CrewAI remain unsupported.
+To give a LangGraph agent typed tools instead, with optional waiting for approval, use `GatewayTool` from `integrations/langchain`.
 
 ```python
 from agentshield_langgraph import GatewayToolNode

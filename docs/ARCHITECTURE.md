@@ -53,7 +53,7 @@ The gateway calls the intelligence service directly after a tool run and records
 
 The policy library is a package, not a service. Evaluation stays in the gateway process so a network failure cannot be confused with an allow.
 
-The Python and TypeScript SDKs sign the raw body and send it to the gateway. The LangGraph node and the MCP server call that client. LangChain and CrewAI are still unsupported and do not intercept tool calls.
+The Python and TypeScript SDKs sign the raw body and send it to the gateway. The LangGraph node, the LangChain and CrewAI tools, and the MCP server call that client. None of them accepts a local function, so none can run a tool outside the gateway.
 
 ## Trust boundary
 
