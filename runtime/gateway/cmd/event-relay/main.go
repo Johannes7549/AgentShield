@@ -23,6 +23,7 @@ import (
 
 	"github.com/agentshield/agentshield/runtime/gateway/internal/probe"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/relay"
+	"github.com/agentshield/agentshield/runtime/gateway/internal/telemetry"
 )
 
 func main() {
@@ -64,8 +65,21 @@ func main() {
 		os.Exit(1)
 	}
 
+	registry := telemetry.NewRegistry()
+	metrics := telemetry.NewRelay(registry, func() (float64, float64, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		queued, age, err := relay.Backlog(ctx, pool)
+		return float64(queued), age.Seconds(), err
+	})
+
 	var wg sync.WaitGroup
-	publisher := &relay.Publisher{Pool: pool, JetStream: js, Batch: cfg.Batch, Log: log}
+	publisher := &relay.Publisher{Pool: pool, JetStream: js, Batch: cfg.Batch, Log: log, OnDrain: func(published int, failed bool) {
+		metrics.Published.Add(float64(published))
+		if failed {
+			metrics.PublishFailures.Inc()
+		}
+	}}
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -74,7 +88,7 @@ func main() {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		relay.RunMetrics(ctx, pool, 30*time.Second, log)
+		relay.RunMetrics(ctx, pool, 30*time.Second, log, func(rows int) { metrics.MetricRows.Add(float64(rows)) })
 	}()
 
 	evidence := "disabled"
@@ -101,7 +115,12 @@ func main() {
 			log.Error("evidence consumer", "error", err.Error())
 			os.Exit(1)
 		}
-		writer := &relay.EvidenceWriter{Pool: pool, Objects: &relay.MinioStore{Client: client, Name: cfg.Evidence.Bucket}, Log: log}
+		writer := &relay.EvidenceWriter{
+			Pool:     pool,
+			Objects:  &relay.MinioStore{Client: client, Name: cfg.Evidence.Bucket},
+			Log:      log,
+			OnResult: func(result string) { metrics.Evidence.WithLabelValues(result).Inc() },
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -113,7 +132,7 @@ func main() {
 	}
 	log.Info("started", "addr", cfg.Addr, "stream", relay.StreamName, "evidence", evidence)
 
-	server := &http.Server{Addr: cfg.Addr, Handler: health(pool, connection), ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{Addr: cfg.Addr, Handler: health(pool, connection, telemetry.Handler(registry)), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("http", "error", err.Error())
@@ -132,8 +151,10 @@ func main() {
 // health reports liveness, and readiness with the outbox backlog. Readiness
 // is 503 when PostgreSQL or NATS is unreachable, or when the oldest queued
 // event has waited more than a minute.
-func health(pool *pgxpool.Pool, connection *nats.Conn) http.Handler {
+func health(pool *pgxpool.Pool, connection *nats.Conn, metrics http.Handler) http.Handler {
 	mux := http.NewServeMux()
+	// The relay has no public API, so its metrics share the internal health port.
+	mux.Handle("GET /metrics", metrics)
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, http.StatusOK, map[string]any{"status": "ok", "service": "event-relay"})
 	})

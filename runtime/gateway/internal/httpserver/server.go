@@ -23,8 +23,24 @@ type Authorizer interface {
 	Execute(ctx context.Context, body []byte, headers authz.Headers) (authz.ExecuteResult, error)
 }
 
-func New(cfg config.Config, authorizer Authorizer, ready func(context.Context) error) *http.Server {
+// RequestObserver records each request's path, status, and duration.
+type RequestObserver interface {
+	Request(path string, code int, elapsed time.Duration)
+}
+
+// Option configures the server.
+type Option func(*handler)
+
+// WithRequestObserver reports every request to observer.
+func WithRequestObserver(observer RequestObserver) Option {
+	return func(h *handler) { h.observer = observer }
+}
+
+func New(cfg config.Config, authorizer Authorizer, ready func(context.Context) error, options ...Option) *http.Server {
 	handler := &handler{cfg: cfg, authorizer: authorizer, ready: ready}
+	for _, option := range options {
+		option(handler)
+	}
 	return &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           handler,
@@ -44,14 +60,44 @@ type handler struct {
 	cfg        config.Config
 	authorizer Authorizer
 	ready      func(context.Context) error
+	observer   RequestObserver
 }
 
-func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+// statusWriter remembers the status code written, for metrics.
+type statusWriter struct {
+	http.ResponseWriter
+	code int
+}
+
+func (s *statusWriter) WriteHeader(code int) {
+	if s.code == 0 {
+		s.code = code
+	}
+	s.ResponseWriter.WriteHeader(code)
+}
+
+func (s *statusWriter) Write(body []byte) (int, error) {
+	if s.code == 0 {
+		s.code = http.StatusOK
+	}
+	return s.ResponseWriter.Write(body)
+}
+
+func (h *handler) ServeHTTP(writer http.ResponseWriter, r *http.Request) {
 	started := time.Now()
 	traceID := traceHex(16)
 	spanID := traceHex(8)
+	w := &statusWriter{ResponseWriter: writer}
 	defer func() {
-		slog.Info("otel", "trace_id", traceID, "span_id", spanID, "name", r.Method+" "+r.URL.Path, "duration_ms", time.Since(started).Milliseconds())
+		elapsed := time.Since(started)
+		slog.Info("otel", "trace_id", traceID, "span_id", spanID, "name", r.Method+" "+r.URL.Path, "duration_ms", elapsed.Milliseconds())
+		if h.observer != nil {
+			code := w.code
+			if code == 0 {
+				code = http.StatusOK
+			}
+			h.observer.Request(r.URL.Path, code, elapsed)
+		}
 	}()
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/health/live":

@@ -81,3 +81,22 @@ func TestLoadRejectsBadAddress(t *testing.T) {
 		t.Fatal("expected address to be rejected")
 	}
 }
+
+func TestMetricsAddress(t *testing.T) {
+	env := func(values map[string]string) func(string) string { return func(k string) string { return values[k] } }
+	cfg, err := Load(env(map[string]string{}))
+	if err != nil || cfg.MetricsAddr != "127.0.0.1:9081" {
+		t.Fatalf("default = %q err = %v", cfg.MetricsAddr, err)
+	}
+	if cfg, err := Load(env(map[string]string{"GATEWAY_METRICS_ADDR": "off"})); err != nil || cfg.MetricsAddr != "off" {
+		t.Fatalf("off = %q err = %v", cfg.MetricsAddr, err)
+	}
+	for _, bad := range []map[string]string{
+		{"GATEWAY_METRICS_ADDR": "9081"},
+		{"GATEWAY_METRICS_ADDR": "127.0.0.1:8081"},
+	} {
+		if _, err := Load(env(bad)); err == nil {
+			t.Errorf("accepted %v", bad)
+		}
+	}
+}

@@ -38,7 +38,7 @@ flowchart LR
   nats -.->|future subscribers| intel
 ```
 
-The gateway calls the intelligence service directly after a tool run and records any alert itself. Committed security events reach NATS through a transactional outbox: a trigger queues each event in the writer's transaction, and the event relay publishes it to JetStream and then removes it. The relay also stores evidence bundles in MinIO and computes reliability metrics. The dotted NATS path to the intelligence service is not wired.
+The gateway calls the intelligence service directly after a tool run and records any alert itself. Committed security events reach NATS through a transactional outbox: a trigger queues each event in the writer's transaction, and the event relay publishes it to JetStream and then removes it. The relay also stores evidence bundles in MinIO and computes reliability metrics. The dotted NATS path to the intelligence service is not wired. Each service also serves Prometheus metrics on a separate port, which the Compose `observability` profile scrapes into Grafana.
 
 ## Services
 

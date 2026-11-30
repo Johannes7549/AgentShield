@@ -11,6 +11,7 @@ These OpenAPI documents are the target contract. Implementation status is separa
 | `GET /api/v1/evidence`, `GET /api/v1/evidence/{evidenceId}` | control plane | Implemented for owner, admin, and auditor. The bundle is returned only when its SHA-256 still matches. Every read is audited |
 | `GET /api/v1/metrics/reliability` | control plane | Implemented for owner, admin, auditor, and operator. Per-tool calls, failures, success rate, and latency from the relay's minute rows |
 | `GET /health/live`, `GET /health/ready` | event relay | Implemented. Readiness reports the outbox backlog |
+| `GET /metrics` | gateway, control plane, intelligence, event relay | Implemented on a separate metrics port, never the API port. Prometheus text format with no tenant labels. See `infrastructure/monitoring/README.md` |
 | `GET /api/v1/alerts`, `PATCH /api/v1/alerts/{alertId}` | control plane | Implemented. List for owner, admin, and auditor. Acknowledge or resolve for owner and admin |
 | `GET /api/health` | dashboard | Implemented, shell status |
 | `POST /api/v1/sessions` | control plane | Implemented for a bootstrapped or added user |

@@ -62,6 +62,8 @@ type EvidenceWriter struct {
 	Objects ObjectStore
 	Log     *slog.Logger
 	Now     func() time.Time
+	// OnResult, when set, receives written, duplicate, dropped, or retry.
+	OnResult func(result string)
 }
 
 // EnsureEvidenceConsumer creates the durable consumer. Explicit acks and a
@@ -103,6 +105,7 @@ func (w *EvidenceWriter) Handle(ctx context.Context, data []byte) error {
 		return err
 	}
 	if exists {
+		w.result("duplicate")
 		return nil
 	}
 	bundle := Bundle{SchemaVersion: 1, CollectedAt: w.now().UTC().Truncate(time.Millisecond), Event: event}
@@ -131,7 +134,17 @@ func (w *EvidenceWriter) Handle(ctx context.Context, data []byte) error {
 		event.OrganizationID, event.ID, event.ExecutionID, event.EventType, w.Objects.Bucket(), key, sha, len(body)); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	w.result("written")
+	return nil
+}
+
+func (w *EvidenceWriter) result(result string) {
+	if w.OnResult != nil {
+		w.OnResult(result)
+	}
 }
 
 // ObjectKey is <organization>/<yyyy>/<mm>/<dd>/<event id>.json. The
@@ -192,9 +205,11 @@ func (w *EvidenceWriter) Run(ctx context.Context, consumer jetstream.Consumer) e
 			_ = message.Ack()
 		case errors.Is(err, errPermanent):
 			w.logger().Warn("evidence message dropped", "subject", message.Subject())
+			w.result("dropped")
 			_ = message.Term()
 		default:
 			w.logger().Warn("evidence write failed, will retry", "subject", message.Subject(), "error", err.Error())
+			w.result("retry")
 			_ = message.NakWithDelay(5 * time.Second)
 		}
 	})

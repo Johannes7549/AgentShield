@@ -152,6 +152,15 @@ type Circuit interface {
 	Success(ctx context.Context, organizationID string, tool string) error
 }
 
+// Observer receives what happened, for metrics. It never sees
+// organization, agent, or resource identifiers.
+type Observer interface {
+	Decision(outcome string)
+	Execution(tool string, result string)
+	AdapterRun(tool string, elapsed time.Duration)
+	Analysis(status string, ruleIDs []string)
+}
+
 // ToolRunner replaces the registered adapter's Run. Tests and the chaos
 // harness use it to inject slow or failing tools.
 type ToolRunner func(ctx context.Context, call adapter.Call) (map[string]any, error)
@@ -181,7 +190,9 @@ type Service struct {
 	Breaker   Circuit
 	Adapters  *adapter.Registry
 	// Analyzer checks arguments and results after a run. Nil skips analysis.
-	Analyzer       analysis.Analyzer
+	Analyzer analysis.Analyzer
+	// Observer receives counts and timings for metrics. Nil records nothing.
+	Observer       Observer
 	Run            ToolRunner
 	AdapterTimeout time.Duration
 	Now            func() time.Time
@@ -221,6 +232,25 @@ func (s *Service) Authorize(ctx context.Context, body []byte, headers Headers) (
 }
 
 func (s *Service) Execute(ctx context.Context, body []byte, headers Headers) (ExecuteResult, error) {
+	tool := ""
+	result, err := s.execute(ctx, body, headers, &tool)
+	if s.Observer != nil && tool != "" {
+		outcome := "completed"
+		var failure *Failure
+		if errors.As(err, &failure) {
+			outcome = failure.Code
+			if failure.Message == "tool adapter timed out" {
+				outcome = "timeout"
+			}
+		} else if err != nil {
+			outcome = "internal_error"
+		}
+		s.Observer.Execution(tool, outcome)
+	}
+	return result, err
+}
+
+func (s *Service) execute(ctx context.Context, body []byte, headers Headers, toolName *string) (ExecuteResult, error) {
 	principal, err := s.open(ctx, body, headers)
 	if err != nil {
 		return ExecuteResult{}, err
@@ -257,6 +287,7 @@ func (s *Service) Execute(ctx context.Context, body []byte, headers Headers) (Ex
 	default:
 		return ExecuteResult{}, fail(http.StatusInternalServerError, "internal_error", "internal error")
 	}
+	*toolName = call.ToolName
 	tool, ok := s.registry().Lookup(call.ToolName)
 	if !ok || !tool.Supports(call.Operation) {
 		return ExecuteResult{}, fail(http.StatusNotImplemented, "not_implemented", "no adapter is registered for this tool")
@@ -283,6 +314,13 @@ func (s *Service) Execute(ctx context.Context, body []byte, headers Headers) (Ex
 		outcome := Outcome{Payload: payload}
 		if s.Analyzer != nil {
 			outcome.Analysis = s.Analyzer.Analyze(ctx, analysis.Collect(invocation.Arguments, payload))
+			if s.Observer != nil && outcome.Analysis != nil {
+				rules := make([]string, 0, len(outcome.Analysis.Findings))
+				for _, finding := range outcome.Analysis.Findings {
+					rules = append(rules, finding.RuleID)
+				}
+				s.Observer.Analysis(outcome.Analysis.Status, rules)
+			}
 		}
 		return outcome, nil
 	})
@@ -357,6 +395,9 @@ func (s *Service) record(ctx context.Context, principal Principal, request *auth
 	}
 	if err != nil {
 		return Result{}, fail(http.StatusInternalServerError, "internal_error", "internal error")
+	}
+	if s.Observer != nil {
+		s.Observer.Decision(saved.Outcome)
 	}
 	result := Result{
 		DecisionID:  saved.DecisionID,
@@ -458,7 +499,11 @@ func (s *Service) invoke(ctx context.Context, tool adapter.Adapter, call Executa
 	if run == nil {
 		run = tool.Run
 	}
+	started := time.Now()
 	payload, err := run(runCtx, invocation)
+	if s.Observer != nil {
+		s.Observer.AdapterRun(call.ToolName, time.Since(started))
+	}
 	// Circuit bookkeeping happens after dispatch. Its failure must not hide
 	// the outcome of a call that already ran.
 	if err != nil {

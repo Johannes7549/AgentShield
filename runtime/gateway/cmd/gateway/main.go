@@ -19,6 +19,7 @@ import (
 	"github.com/agentshield/agentshield/runtime/gateway/internal/nonce"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/probe"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/store"
+	"github.com/agentshield/agentshield/runtime/gateway/internal/telemetry"
 )
 
 func main() {
@@ -32,12 +33,13 @@ func main() {
 		os.Exit(probe.Run(cfg.Addr))
 	}
 
-	registry, err := adapter.Load(cfg.ToolsConfigPath, os.Getenv, cfg.Environment == "production")
+	adapters, err := adapter.Load(cfg.ToolsConfigPath, os.Getenv, cfg.Environment == "production")
 	if err != nil {
 		slog.Error("tools", "error", err.Error())
 		os.Exit(1)
 	}
-	slog.Info("tools", "adapters", registry.Names())
+	toolNames := adapters.Names()
+	slog.Info("tools", "adapters", toolNames)
 
 	var analyzer analysis.Analyzer
 	if cfg.IntelligenceURL != "" {
@@ -49,6 +51,9 @@ func main() {
 		analyzer = client
 		slog.Info("intelligence", "analysis", "enabled")
 	}
+
+	registry := telemetry.NewRegistry()
+	metrics := telemetry.NewGateway(registry, toolNames)
 
 	var authorizer httpserver.Authorizer
 	var ready func(context.Context) error
@@ -75,8 +80,9 @@ func main() {
 			Nonces:    nonce.New(client),
 			Limits:    limits.NewLimiter(client),
 			Breaker:   limits.NewBreaker(client),
-			Adapters:  registry,
+			Adapters:  adapters,
 			Analyzer:  analyzer,
+			Observer:  metrics,
 		}
 		ready = func(ctx context.Context) error {
 			if err := pool.Ping(ctx); err != nil {
@@ -89,9 +95,17 @@ func main() {
 		}
 	}
 
-	server := httpserver.New(cfg, authorizer, ready)
+	server := httpserver.New(cfg, authorizer, ready, httpserver.WithRequestObserver(metrics))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if cfg.MetricsAddr != "off" {
+		go func() {
+			slog.Info("metrics", "addr", cfg.MetricsAddr)
+			if err := telemetry.Serve(ctx, cfg.MetricsAddr, registry); err != nil {
+				slog.Error("metrics", "error", err.Error())
+			}
+		}()
+	}
 
 	errCh := make(chan error, 1)
 	go func() {

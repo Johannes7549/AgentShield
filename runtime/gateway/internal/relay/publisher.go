@@ -77,6 +77,9 @@ type Publisher struct {
 	JetStream jetstream.JetStream
 	Batch     int
 	Log       *slog.Logger
+	// OnDrain, when set, receives how many events each drain published and
+	// whether it stopped on an error.
+	OnDrain func(published int, failed bool)
 }
 
 // Drain publishes one batch. It returns how many events the stream accepted.
@@ -173,6 +176,9 @@ func (p *Publisher) Run(ctx context.Context, idle time.Duration) {
 		count, err := p.Drain(ctx)
 		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 			return
+		}
+		if p.OnDrain != nil {
+			p.OnDrain(count, err != nil)
 		}
 		wait := time.Duration(0)
 		switch {

@@ -1,6 +1,7 @@
 import { INestApplication, RequestMethod, type NestApplicationOptions } from "@nestjs/common";
 import { randomUUID } from "crypto";
 import { json, type ErrorRequestHandler, type NextFunction, type Request, type Response } from "express";
+import { recordRequests } from "../telemetry/metrics";
 
 export const applicationOptions: NestApplicationOptions = {
   bodyParser: false,
@@ -54,6 +55,7 @@ export function rejectAgentCredentials(request: Request, response: Response, nex
 
 export function configureApp(app: INestApplication): void {
   app.enableShutdownHooks();
+  app.use(recordRequests);
   app.use(securityHeaders);
   app.use(rejectAgentCredentials);
   app.use(json({ limit: JSON_BODY_LIMIT }));

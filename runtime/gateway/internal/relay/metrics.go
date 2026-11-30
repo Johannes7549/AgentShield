@@ -21,16 +21,21 @@ func ComputeMetrics(ctx context.Context, pool *pgxpool.Pool, now time.Time) (int
 	return written, err
 }
 
-// RunMetrics computes metrics every interval until ctx ends.
-func RunMetrics(ctx context.Context, pool *pgxpool.Pool, interval time.Duration, log *slog.Logger) {
+// RunMetrics computes metrics every interval until ctx ends. onRows, when
+// set, receives how many rows each pass wrote.
+func RunMetrics(ctx context.Context, pool *pgxpool.Pool, interval time.Duration, log *slog.Logger, onRows func(int)) {
 	if interval <= 0 {
 		interval = 30 * time.Second
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		if _, err := ComputeMetrics(ctx, pool, time.Now()); err != nil && ctx.Err() == nil {
+		written, err := ComputeMetrics(ctx, pool, time.Now())
+		if err != nil && ctx.Err() == nil {
 			log.Warn("reliability metrics failed", "error", err.Error())
+		}
+		if err == nil && onRows != nil {
+			onRows(written)
 		}
 		select {
 		case <-ctx.Done():

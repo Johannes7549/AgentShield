@@ -64,6 +64,8 @@ Canonical arguments larger than 4096 bytes, and the fifth deny for an agent insi
 
 `AGENTSHIELD_ENV=production` is allowed for the control plane and gateway when `DATABASE_URL` uses `agentshield_app`. The intelligence process requires `INTELLIGENCE_TOKEN` in production.
 
+Each service serves metrics on a port separate from its API. That port binds loopback when run from source and is not published in Compose. Metrics carry no organization, agent, user, resource, or id, and every label comes from a fixed set. A scrape therefore shows platform totals only, and a caller cannot create new series. The metrics endpoints have no authentication, so keep them on a network that only the monitoring system reaches.
+
 Evidence bundles are written by the event relay to a private bucket under the organization's prefix. Their SHA-256 is recorded in PostgreSQL, the control plane refuses a bundle whose stored bytes no longer match, and every read is audited. This detects tampering with stored evidence. It does not prevent deletion, which needs Object Lock or bucket versioning.
 
 Content analysis is advice. The gateway sends a successful run's arguments and result to the intelligence service, records one alert per flagged rule, and returns the report to the agent with the result. A finding never changes allow, deny, or require_approval, and an analyzer that is slow or down yields `unavailable` rather than blocking the call. The absence of a finding is not proof that content is safe.

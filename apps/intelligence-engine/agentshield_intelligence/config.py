@@ -17,6 +17,8 @@ class Config:
     # Shared secret the gateway sends as a bearer token. None accepts any
     # caller, which only development and test allow.
     token: str | None = None
+    # (host, port) for Prometheus metrics, or None when INTELLIGENCE_METRICS_ADDR is "off".
+    metrics_addr: tuple[str, int] | None = None
 
 
 def load_config(env: Mapping[str, str]) -> Config:
@@ -33,7 +35,18 @@ def load_config(env: Mapping[str, str]) -> Config:
     if environment == "production" and token is None:
         # Callers send raw tool content here. In production only the gateway may.
         raise ConfigError("production mode requires INTELLIGENCE_TOKEN")
-    return Config(environment=environment, host=host, port=port, token=token)
+    raw_metrics = env.get("INTELLIGENCE_METRICS_ADDR", "") or "127.0.0.1:9082"
+    metrics_addr = None
+    if raw_metrics != "off":
+        try:
+            metrics_addr = _parse_addr(raw_metrics)
+        except ConfigError as exc:
+            raise ConfigError("INTELLIGENCE_METRICS_ADDR must be host:port or off") from exc
+        if metrics_addr[1] == port:
+            raise ConfigError("INTELLIGENCE_METRICS_ADDR must use a different port")
+    return Config(
+        environment=environment, host=host, port=port, token=token, metrics_addr=metrics_addr
+    )
 
 
 def _parse_addr(value: str) -> tuple[str, int]:

@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 from agentshield_intelligence.config import Config
 from agentshield_intelligence.health import MAX_BODY_BYTES, dispatch
+from agentshield_intelligence.metrics import METRICS, start_metrics_server
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -61,9 +62,12 @@ class Handler(BaseHTTPRequestHandler):
             token=type(self).token,
             authorization=self.headers.get("Authorization"),
         )
+        if path == "/v1/analyze" and status == 200:
+            METRICS.analysis(body, _item_count(raw))
         self._send(status, body, started, path)
 
     def _send(self, status: int, body: dict[str, object], started: float, path: str) -> None:
+        METRICS.request(path, status, time.time() - started)
         payload = json.dumps(body).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -94,9 +98,21 @@ class Handler(BaseHTTPRequestHandler):
         del fmt, args
 
 
+def _item_count(raw: bytes) -> int:
+    try:
+        items = json.loads(raw).get("items", [])
+    except (ValueError, AttributeError):
+        return 0
+    return len(items) if isinstance(items, list) else 0
+
+
 def serve(config: Config) -> None:
     Handler.token = config.token
     server = ThreadingHTTPServer((config.host, config.port), Handler)
+    metrics_server = None
+    if config.metrics_addr is not None:
+        # Metrics have their own port, never the analysis port.
+        metrics_server = start_metrics_server(*config.metrics_addr)
 
     def shutdown(signum: int, frame: object) -> None:
         del signum, frame
@@ -121,3 +137,6 @@ def serve(config: Config) -> None:
         server.serve_forever()
     finally:
         server.server_close()
+        if metrics_server is not None:
+            metrics_server.shutdown()
+            metrics_server.server_close()
