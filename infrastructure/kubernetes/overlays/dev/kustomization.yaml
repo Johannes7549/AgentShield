@@ -1,0 +1,84 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# A whole AgentShield on one local cluster, with in-cluster data stores and
+# the development credentials from .env.example. Not for any shared cluster.
+#
+#   kubectl apply -k infrastructure/kubernetes/overlays/dev
+namespace: agentshield
+
+resources:
+  - ../../base
+  - ../../../docker/postgres
+  - data-services.yaml
+  - data-network-policies.yaml
+
+images:
+  - name: agentshield/gateway
+    newTag: local
+  - name: agentshield/event-relay
+    newTag: local
+  - name: agentshield/control-plane
+    newTag: local
+  - name: agentshield/dashboard
+    newTag: local
+  - name: agentshield/intelligence
+    newTag: local
+
+patches:
+  # Development mode, plain connections to the in-cluster stores.
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: agentshield-config
+      data:
+        AGENTSHIELD_ENV: development
+        NATS_URL: nats://nats:4222
+        MINIO_USE_SSL: "false"
+        DASHBOARD_URL: http://127.0.0.1:3000
+  # Images are loaded into the cluster from the local build, never pulled.
+  - target:
+      kind: Deployment
+      labelSelector: app.kubernetes.io/part-of=agentshield
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never
+  - target:
+      kind: Job
+      name: bootstrap-owner
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never
+
+secretGenerator:
+  # The services connect as agentshield_app, the role row level security
+  # applies to, exactly as production requires. Password from migration 0004.
+  - name: agentshield-database
+    literals:
+      - DATABASE_URL=postgres://agentshield_app:agentshield-app@postgres:5432/agentshield?sslmode=disable
+  - name: agentshield-intelligence
+    literals:
+      - INTELLIGENCE_TOKEN=agentshield-dev-only-intelligence-token
+  - name: agentshield-minio
+    literals:
+      - MINIO_ACCESS_KEY=agentshield
+      - MINIO_SECRET_KEY=agentshield-dev-only
+  - name: minio-client
+    literals:
+      - MC_HOST_local=http://agentshield:agentshield-dev-only@minio:9000
+  - name: postgres-owner
+    literals:
+      - POSTGRES_USER=agentshield
+      - POSTGRES_PASSWORD=agentshield
+      - POSTGRES_DB=agentshield
+  - name: agentshield-bootstrap
+    literals:
+      - DATABASE_URL=postgres://agentshield:agentshield@postgres:5432/agentshield?sslmode=disable
+      - AGENTSHIELD_BOOTSTRAP_EMAIL=owner@example.com
+      - AGENTSHIELD_BOOTSTRAP_PASSWORD=change-me-local-only
+      - AGENTSHIELD_BOOTSTRAP_DISPLAY_NAME=Local Owner
+      - AGENTSHIELD_BOOTSTRAP_ORG_NAME=Local
+      - AGENTSHIELD_BOOTSTRAP_ORG_SLUG=local

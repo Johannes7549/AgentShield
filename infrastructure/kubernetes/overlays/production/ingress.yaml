@@ -1,0 +1,35 @@
+# The console and the gateway are the only public entry points. The control
+# plane API is reached through the dashboard's proxy, and the analyzer, relay,
+# and metrics ports are internal. Replace the hosts, class, and TLS Secret.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: agentshield
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - agentshield.example.com
+        - gateway.agentshield.example.com
+      secretName: agentshield-tls
+  rules:
+    - host: agentshield.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: dashboard
+                port:
+                  name: http
+    - host: gateway.agentshield.example.com
+      http:
+        paths:
+          - path: /api/v1/runtime/
+            pathType: Prefix
+            backend:
+              service:
+                name: gateway
+                port:
+                  name: http

@@ -24,4 +24,4 @@ Base images are pinned by digest. Builds are multi-stage, so compilers and dev d
 
 Compose also runs them with a read-only root filesystem, `no-new-privileges`, and every Linux capability dropped. Inside the network they reach each other by service name. Published ports stay on loopback.
 
-Kubernetes manifests are not in this revision. See `../kubernetes/README.md`.
+Kubernetes manifests are in `../kubernetes`. The dev overlay mounts these same migration files through `postgres/kustomization.yaml`.

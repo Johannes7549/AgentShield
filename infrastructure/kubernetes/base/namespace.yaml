@@ -1,0 +1,11 @@
+# Pod Security Admission "restricted" rejects any pod in this namespace that
+# runs as root, can escalate privileges, keeps capabilities, or skips seccomp.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agentshield
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

@@ -1,0 +1,177 @@
+# Nothing in the namespace talks to anything unless a policy below allows it.
+# The cluster's network plugin must enforce NetworkPolicy (Calico, Cilium, and
+# most managed CNIs do; the default kind and minikube networks do not).
+#
+# Data stores may be managed services outside the cluster, so egress to them is
+# allowed by port rather than by pod. Overlays that run the stores in-cluster
+# add ingress rules on the store side.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+# Any pod labelled agentshield.io/metrics-scraper=true, in any namespace, may
+# read metrics ports. Nothing else can.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-metrics-scrape
+spec:
+  podSelector:
+    matchLabels:
+      agentshield.io/metrics: "true"
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              agentshield.io/metrics-scraper: "true"
+      ports:
+        - port: 9080
+        - port: 9081
+        - port: 9082
+        - port: 8083
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gateway
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: gateway
+  policyTypes: [Ingress, Egress]
+  ingress:
+    # Agents may run anywhere. Every request is signed, so the network is not
+    # the control. Narrow this to your agents' namespaces if you can.
+    - ports:
+        - port: 8081
+  egress:
+    - ports:
+        - port: 5432 # PostgreSQL
+        - port: 6379 # Redis
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: intelligence
+      ports:
+        - port: 8082
+    # http.request reaches listed public hosts over HTTPS. Private, loopback,
+    # and link-local ranges are refused here as well as in the adapter.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+      ports:
+        - port: 443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: event-relay
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: event-relay
+  policyTypes: [Ingress, Egress]
+  egress:
+    - ports:
+        - port: 5432 # PostgreSQL
+        - port: 4222 # NATS
+        - port: 9000 # MinIO
+        - port: 443 # S3-compatible storage over HTTPS
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: control-plane
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: control-plane
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: dashboard
+      ports:
+        - port: 8080
+  egress:
+    - ports:
+        - port: 5432 # PostgreSQL
+        - port: 9000 # MinIO
+        - port: 443 # S3-compatible storage over HTTPS
+        - port: 587 # SMTP submission
+        - port: 465 # SMTP over TLS
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dashboard
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: dashboard
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports:
+        - port: 3000
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: control-plane
+      ports:
+        - port: 8080
+---
+# The analyzer receives raw tool content. Only the gateway may send it, and it
+# may not open any connection of its own.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: intelligence
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: intelligence
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: gateway
+      ports:
+        - port: 8082
+  egress: []

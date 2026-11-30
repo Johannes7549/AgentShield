@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# The base is not deployable alone: it references Secrets and image names that
+# an overlay supplies. Use overlays/dev or overlays/production.
+namespace: agentshield
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: agentshield
+    includeSelectors: false
+
+resources:
+  - namespace.yaml
+  - config.yaml
+  - network-policies.yaml
+  - intelligence.yaml
+  - gateway.yaml
+  - event-relay.yaml
+  - control-plane.yaml
+  - dashboard.yaml

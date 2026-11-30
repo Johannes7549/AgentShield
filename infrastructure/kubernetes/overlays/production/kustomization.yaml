@@ -1,0 +1,83 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# A starting point for a real cluster. Before applying:
+#
+# 1. Replace each newTag with the digest the release workflow printed
+#    (digest: sha256:...), and verify its signature first. See
+#    infrastructure/kubernetes/README.md.
+# 2. Create the Secrets listed in base/config.yaml. They are not generated here.
+# 3. Set the hosts and TLS Secret in ingress.yaml and DASHBOARD_URL below.
+# 4. Point REDIS_URL, NATS_URL, and MINIO_ENDPOINT at your managed services.
+namespace: agentshield
+
+resources:
+  - ../../base
+  - ingress.yaml
+  - disruption-budgets.yaml
+
+images:
+  - name: agentshield/gateway
+    newName: ghcr.io/johannes7549/agentshield-gateway
+    newTag: 0.1.0
+  - name: agentshield/event-relay
+    newName: ghcr.io/johannes7549/agentshield-event-relay
+    newTag: 0.1.0
+  - name: agentshield/control-plane
+    newName: ghcr.io/johannes7549/agentshield-control-plane
+    newTag: 0.1.0
+  - name: agentshield/dashboard
+    newName: ghcr.io/johannes7549/agentshield-dashboard
+    newTag: 0.1.0
+  - name: agentshield/intelligence
+    newName: ghcr.io/johannes7549/agentshield-intelligence
+    newTag: 0.1.0
+
+replicas:
+  - name: gateway
+    count: 2
+  - name: control-plane
+    count: 2
+  - name: dashboard
+    count: 2
+  - name: intelligence
+    count: 2
+
+patches:
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: agentshield-config
+      data:
+        AGENTSHIELD_ENV: production
+        DASHBOARD_URL: https://agentshield.example.com
+  # Spread replicas across nodes where the scheduler can.
+  - target:
+      kind: Deployment
+      labelSelector: app.kubernetes.io/part-of=agentshield
+    patch: |-
+      - op: add
+        path: /spec/template/spec/topologySpreadConstraints
+        value:
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: ScheduleAnyway
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/part-of: agentshield
+  # The ingress controller reaches the dashboard and gateway. Narrow the base
+  # rules to it. Adjust the namespace label to your controller's.
+  - target:
+      kind: NetworkPolicy
+      name: dashboard
+    patch: |-
+      - op: replace
+        path: /spec/ingress/0
+        value:
+          from:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: ingress-nginx
+          ports:
+            - port: 3000
