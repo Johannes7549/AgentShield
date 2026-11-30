@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { MinioSettings } from "../evidence/minio-reader";
 import { parseSmtpUrl, type SmtpSettings } from "../mail/mailer";
 
 const portSchema = z.preprocess(
@@ -37,6 +38,12 @@ const envSchema = z.object({
   SMTP_URL: optionalText,
   MAIL_FROM: optionalText,
   DASHBOARD_URL: optionalText,
+  MINIO_ENDPOINT: optionalText,
+  MINIO_ACCESS_KEY: optionalText,
+  MINIO_SECRET_KEY: optionalText,
+  MINIO_ROOT_USER: optionalText,
+  MINIO_ROOT_PASSWORD: optionalText,
+  MINIO_USE_SSL: optionalText,
 });
 
 export interface AppConfig {
@@ -49,6 +56,8 @@ export interface AppConfig {
   smtp?: SmtpSettings;
   /** Origin of the console, used to build invitation links. */
   dashboardUrl: string;
+  /** Set when evidence bundles can be read from object storage. */
+  minio?: MinioSettings;
 }
 
 export const APP_CONFIG = Symbol("APP_CONFIG");
@@ -80,6 +89,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   const smtp = parsed.data.SMTP_URL
     ? parseSmtpUrl(parsed.data.SMTP_URL, parsed.data.MAIL_FROM ?? "AgentShield <no-reply@agentshield.local>", production)
     : undefined;
+  const minio = parsed.data.MINIO_ENDPOINT ? parseMinio(parsed.data, production) : undefined;
   return {
     environment: parsed.data.AGENTSHIELD_ENV,
     host: parsed.data.CONTROL_PLANE_HOST,
@@ -88,7 +98,31 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     enforceOrganizationIsolation: appRole,
     smtp,
     dashboardUrl,
+    minio,
   };
+}
+
+function parseMinio(env: z.infer<typeof envSchema>, production: boolean): MinioSettings {
+  const raw = env.MINIO_ENDPOINT ?? "";
+  if (raw.includes("://") || raw.includes("/")) {
+    throw new Error("invalid control plane configuration: MINIO_ENDPOINT must be host:port");
+  }
+  const [host, portText] = raw.split(":");
+  const port = portText === undefined ? undefined : Number(portText);
+  if (!host || (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535))) {
+    throw new Error("invalid control plane configuration: MINIO_ENDPOINT");
+  }
+  const accessKey = env.MINIO_ACCESS_KEY ?? env.MINIO_ROOT_USER;
+  const secretKey = env.MINIO_SECRET_KEY ?? env.MINIO_ROOT_PASSWORD;
+  if (!accessKey || !secretKey) {
+    throw new Error("invalid control plane configuration: MINIO_ACCESS_KEY and MINIO_SECRET_KEY are required with MINIO_ENDPOINT");
+  }
+  const useSSL = env.MINIO_USE_SSL === "true";
+  const loopback = host === "127.0.0.1" || host === "localhost" || host === "::1";
+  if (production && !useSSL && !loopback) {
+    throw new Error("production mode requires MINIO_USE_SSL=true for a non-loopback MINIO_ENDPOINT");
+  }
+  return { endpoint: host, port, useSSL, accessKey, secretKey };
 }
 
 export function isAppRoleUrl(value: string | undefined): boolean {
