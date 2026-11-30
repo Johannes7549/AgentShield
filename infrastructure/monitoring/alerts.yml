@@ -1,0 +1,72 @@
+# Alerts for AgentShield. Thresholds are starting points: tune them to your
+# traffic. "for" keeps a single bad scrape from paging anyone.
+groups:
+  - name: agentshield
+    rules:
+      - alert: AgentShieldServiceDown
+        expr: up{job=~"gateway|event-relay|control-plane|intelligence"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} is not answering metrics scrapes"
+
+      - alert: GatewayServerErrors
+        expr: |
+          sum(rate(agentshield_gateway_http_requests_total{code=~"5.."}[5m]))
+            / clamp_min(sum(rate(agentshield_gateway_http_requests_total[5m])), 1e-9) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 5% of gateway requests end in a 5xx"
+
+      - alert: GatewayCircuitOpen
+        expr: sum by (tool) (increase(agentshield_gateway_executions_total{result="circuit_open"}[5m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Calls to {{ $labels.tool }} are being refused by an open circuit"
+
+      - alert: AnalyzerUnavailable
+        expr: |
+          sum(rate(agentshield_gateway_analysis_total{status="unavailable"}[10m]))
+            / clamp_min(sum(rate(agentshield_gateway_analysis_total[10m])), 1e-9) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Content analysis is unavailable for more than 10% of tool results"
+          description: "Tool calls still complete, but flagged content is not being detected."
+
+      - alert: PromptInjectionSpike
+        expr: sum(increase(agentshield_gateway_analysis_findings_total{rule_id=~"PI.*"}[15m])) > 20
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 20 prompt-injection findings in 15 minutes"
+
+      - alert: OutboxFallingBehind
+        expr: agentshield_relay_outbox_oldest_seconds > 60
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Committed events have waited over a minute to be published"
+          description: "Check the event relay and NATS. Nothing is lost: events wait in PostgreSQL."
+
+      - alert: OutboxUnreadable
+        expr: agentshield_relay_outbox_backlog < 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The event relay cannot read the outbox"
+
+      - alert: EvidenceWritesFailing
+        expr: sum(increase(agentshield_relay_evidence_total{result=~"retry|dropped"}[15m])) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Evidence bundles are failing to reach object storage"

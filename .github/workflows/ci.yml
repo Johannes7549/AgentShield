@@ -13,6 +13,8 @@ jobs:
         with:
           go-version: "1.23"
       - run: go test ./runtime/gateway/... ./runtime/identity/... ./runtime/policy-engine/...
+      - name: Benchmarks still run
+        run: go test -run '^$' -bench . -benchtime 1x ./runtime/gateway/internal/authz/ ./runtime/policy-engine/ ./runtime/identity/
       - run: test -z "$(gofmt -l runtime)"
 
   python:
@@ -23,9 +25,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install ruff "cryptography>=43,<47"
-      - run: python -m ruff check apps/intelligence-engine tests sdk/python integrations examples/sample-agent
+      - run: python -m ruff check apps/intelligence-engine tests sdk/python integrations examples/sample-agent benchmarks
       - run: python -m unittest discover -s tests -v
       - run: python -m unittest discover -s apps/intelligence-engine/tests -v
+        env:
+          PYTHONPATH: apps/intelligence-engine
+      - name: Analyzer benchmark still runs
+        run: python benchmarks/analyzer_bench.py
         env:
           PYTHONPATH: apps/intelligence-engine
 
@@ -81,10 +87,30 @@ jobs:
           curl -fsS -X POST -H 'Content-Type: application/json' \
             -d '{"email":"owner@example.com","password":"change-me-local-only"}' \
             http://127.0.0.1:8080/api/v1/sessions | grep -q '"token"'
+      - name: Prometheus scrapes every service and Grafana has the dashboard
+        run: |
+          docker run --rm --entrypoint promtool -v "$PWD/infrastructure/monitoring:/etc/prometheus:ro" \
+            prom/prometheus:v3.1.0@sha256:6559acbd5d770b15bb3c954629ce190ac3cbbdb2b7f1c30f0385c4e05104e218 \
+            check config /etc/prometheus/prometheus.yml
+          docker compose --profile app --profile observability up -d prometheus grafana
+          up="0 0"
+          for attempt in $(seq 1 40); do
+            up=$(curl -fs http://127.0.0.1:9090/api/v1/targets | python3 -c "import json, sys; t = json.load(sys.stdin)['data']['activeTargets']; print(sum(x['health'] == 'up' for x in t), len(t))" || echo "0 0")
+            echo "targets up: $up"
+            [ "$up" = "5 5" ] && break
+            sleep 3
+          done
+          [ "$up" = "5 5" ]
+          curl -fs http://127.0.0.1:9090/api/v1/rules | grep -q AgentShieldServiceDown
+          for attempt in $(seq 1 20); do
+            curl -fs -u admin:agentshield-dev-only http://127.0.0.1:3001/api/dashboards/uid/agentshield-overview | grep -q '"title":"AgentShield"' && exit 0
+            sleep 3
+          done
+          exit 1
       - if: failure()
-        run: docker compose --profile app logs --no-color --tail 100
+        run: docker compose --profile app --profile observability logs --no-color --tail 100
       - if: always()
-        run: docker compose --profile app down -v
+        run: docker compose --profile app --profile observability down -v
 
   node:
     runs-on: ubuntu-latest

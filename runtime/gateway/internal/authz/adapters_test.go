@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -234,5 +235,46 @@ func TestAnalysisIsSkippedWithoutAnAnalyzerOrAfterAFailure(t *testing.T) {
 	}
 	if len(analyzer.items) != 0 {
 		t.Fatal("a failed run was analyzed")
+	}
+}
+
+type recordingObserver struct {
+	decisions  []string
+	executions []string
+	adapters   []string
+	analyses   []string
+}
+
+func (r *recordingObserver) Decision(outcome string) { r.decisions = append(r.decisions, outcome) }
+func (r *recordingObserver) Execution(tool string, result string) {
+	r.executions = append(r.executions, tool+":"+result)
+}
+func (r *recordingObserver) AdapterRun(tool string, _ time.Duration) {
+	r.adapters = append(r.adapters, tool)
+}
+func (r *recordingObserver) Analysis(status string, rules []string) {
+	r.analyses = append(r.analyses, status+":"+strings.Join(rules, ","))
+}
+
+func TestObserverSeesExecutionsAndAnalysis(t *testing.T) {
+	tool := &echoTool{}
+	service, _, execute := adapterService(t, tool, ticketCall(t, map[string]any{}))
+	observer := &recordingObserver{}
+	service.Observer = observer
+	service.Analyzer = &recordingAnalyzer{report: analysis.Summarize("r1", "high", []analysis.Finding{
+		{RuleID: "PI001", Severity: "high", Source: "result", Path: "$.body", Summary: "override"},
+	})}
+	if _, err := execute("nonce-value-000070", `{"decision_id":"55555555-5555-4555-8555-555555555555","idempotency_key":"idempotency-key-30"}`); err != nil {
+		t.Fatal(err)
+	}
+	service.Run = func(context.Context, adapter.Call) (map[string]any, error) { return nil, context.DeadlineExceeded }
+	if _, err := execute("nonce-value-000071", `{"decision_id":"55555555-5555-4555-8555-555555555555","idempotency_key":"idempotency-key-30"}`); err == nil {
+		t.Fatal("timeout returned no error")
+	}
+	if strings.Join(observer.executions, " ") != "tickets.api:completed tickets.api:timeout" {
+		t.Fatalf("executions = %v", observer.executions)
+	}
+	if len(observer.adapters) != 2 || strings.Join(observer.analyses, " ") != "flagged:PI001" {
+		t.Fatalf("adapters = %v analyses = %v", observer.adapters, observer.analyses)
 	}
 }

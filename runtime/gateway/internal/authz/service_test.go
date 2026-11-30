@@ -79,7 +79,7 @@ func (m *memNonce) Reserve(_ context.Context, agentID string, value string) erro
 	return nil
 }
 
-func testService(t *testing.T, policies memPolicies, store *memStore) (*Service, ed25519.PrivateKey, time.Time) {
+func testService(t testing.TB, policies memPolicies, store *memStore) (*Service, ed25519.PrivateKey, time.Time) {
 	t.Helper()
 	public, private := testKey(t)
 	now := time.Unix(1_700_000_000, 0).UTC()
@@ -98,7 +98,7 @@ func testService(t *testing.T, policies memPolicies, store *memStore) (*Service,
 	}, private, now
 }
 
-func testKey(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
+func testKey(t testing.TB) (ed25519.PublicKey, ed25519.PrivateKey) {
 	t.Helper()
 	seed := make([]byte, ed25519.SeedSize)
 	for i := range seed {
@@ -109,7 +109,7 @@ func testKey(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 	return public, private
 }
 
-func signedRequest(t *testing.T, private ed25519.PrivateKey, now time.Time, org string, operation string, nonceValue string, key string) ([]byte, Headers) {
+func signedRequest(t testing.TB, private ed25519.PrivateKey, now time.Time, org string, operation string, nonceValue string, key string) ([]byte, Headers) {
 	t.Helper()
 	body := fmt.Sprintf(
 		`{"agent_id":"%s","arguments":{},"execution_id":"%s","idempotency_key":"%s","operation":"%s","organization_id":"%s","requested_at":"%s","resource":"ticket-1","tool_name":"sample.echo"}`,

@@ -20,8 +20,8 @@ RUN go build -ldflags "-s -w" -o /out/gateway ./runtime/gateway/cmd/gateway \
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS gateway
 COPY --from=build /out/gateway /usr/local/bin/gateway
-ENV GATEWAY_HTTP_ADDR=0.0.0.0:8081
-EXPOSE 8081
+ENV GATEWAY_HTTP_ADDR=0.0.0.0:8081 GATEWAY_METRICS_ADDR=0.0.0.0:9081
+EXPOSE 8081 9081
 USER nonroot:nonroot
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 CMD ["/usr/local/bin/gateway", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/gateway"]

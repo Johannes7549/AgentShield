@@ -68,6 +68,22 @@ docker compose --profile app run --rm control-plane node apps/control-plane/dist
 
 This builds and starts the gateway, event relay, control plane, dashboard, and intelligence engine next to the data services. The console is at `http://127.0.0.1:3000`. The bootstrap command creates the owner from `AGENTSHIELD_BOOTSTRAP_*`, which default to the values in `.env.example`. Every image runs as a non-root user on a read-only filesystem with all capabilities dropped, and checks its own health. The gateway has only `sample.echo` unless you set `GATEWAY_TOOLS_CONFIG` to a file you mount into it. `docker compose up -d` without the profile still starts only the data services, for running the applications from source as below.
 
+## Metrics and dashboards
+
+```powershell
+docker compose --profile app --profile observability up -d --build
+```
+
+Prometheus scrapes every service. Grafana opens on `http://127.0.0.1:3001` with the AgentShield dashboard, which shows:
+
+- request rates and latency
+- decisions by outcome
+- executions by tool
+- content analysis findings
+- the event pipeline
+
+Metrics are served on separate ports from the APIs and carry no organization or agent labels. See `infrastructure/monitoring/README.md`. Benchmarks and a recorded baseline are in `benchmarks/`.
+
 ## Application processes
 
 ```powershell

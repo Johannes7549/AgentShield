@@ -43,6 +43,9 @@ type Config struct {
 	IntelligenceURL     string
 	IntelligenceToken   string
 	IntelligenceTimeout time.Duration
+	// MetricsAddr serves Prometheus metrics, never on the API port. "off"
+	// disables it.
+	MetricsAddr string
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -104,6 +107,19 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, errors.New("REDIS_URL must be a redis URL")
 	}
 
+	metricsAddr := getenv("GATEWAY_METRICS_ADDR")
+	if metricsAddr == "" {
+		metricsAddr = "127.0.0.1:9081"
+	}
+	if metricsAddr != "off" {
+		if err := validateAddr(metricsAddr); err != nil {
+			return Config{}, errors.New("GATEWAY_METRICS_ADDR must be host:port or off")
+		}
+		if metricsAddr == addr {
+			return Config{}, errors.New("GATEWAY_METRICS_ADDR must differ from GATEWAY_HTTP_ADDR")
+		}
+	}
+
 	intelligenceURL := getenv("INTELLIGENCE_URL")
 	intelligenceTimeout := time.Duration(0)
 	if raw := getenv("INTELLIGENCE_TIMEOUT"); raw != "" {
@@ -125,6 +141,7 @@ func Load(getenv func(string) string) (Config, error) {
 		IntelligenceURL:     intelligenceURL,
 		IntelligenceToken:   getenv("INTELLIGENCE_TOKEN"),
 		IntelligenceTimeout: intelligenceTimeout,
+		MetricsAddr:         metricsAddr,
 	}, nil
 }
 

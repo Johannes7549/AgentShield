@@ -224,9 +224,23 @@ Done in this revision:
 - A CI job that builds every image, starts the stack, waits for readiness, checks users and read-only filesystems, bootstraps an owner, and signs in.
 - Chainguard MinIO images pinned by digest. Node 22 in CI and `.nvmrc`, since Node 20 is past end of life.
 
-Still out of scope (Phase 13b):
+Still out of scope (Phase 13b and 13c):
 
-- Prometheus metrics, an OpenTelemetry collector, and Grafana dashboards.
+- Prometheus metrics and Grafana dashboards. Done in Phase 13b.
+- Benchmarks. Done in Phase 13b.
 - Kubernetes manifests.
-- Benchmarks.
 - Publishing images to a registry, and signing them.
+
+## Phase 13b — Metrics and benchmarks
+
+Done in this revision:
+
+- Prometheus metrics from the gateway, event relay, control plane, and intelligence engine. Each is on its own port, never the API port. No metric carries an organization, agent, or resource, and every label comes from a fixed set.
+- Prometheus and Grafana in the Compose `observability` profile, with a provisioned dashboard and eight alert rules.
+- Go benchmarks for policy evaluation, signature verification, and in-memory authorization. An analyzer benchmark, and a recorded baseline in `benchmarks/README.md`.
+
+Still out of scope (Phase 13c and later):
+
+- Kubernetes manifests.
+- Publishing images to a registry, and signing them.
+- OpenTelemetry tracing, log shipping, and an Alertmanager.
