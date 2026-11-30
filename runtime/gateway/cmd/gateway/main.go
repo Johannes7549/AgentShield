@@ -17,6 +17,7 @@ import (
 	"github.com/agentshield/agentshield/runtime/gateway/internal/httpserver"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/limits"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/nonce"
+	"github.com/agentshield/agentshield/runtime/gateway/internal/probe"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/store"
 )
 
@@ -26,6 +27,9 @@ func main() {
 	if err != nil {
 		slog.Error("configuration", "error", err.Error())
 		os.Exit(1)
+	}
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		os.Exit(probe.Run(cfg.Addr))
 	}
 
 	registry, err := adapter.Load(cfg.ToolsConfigPath, os.Getenv, cfg.Environment == "production")

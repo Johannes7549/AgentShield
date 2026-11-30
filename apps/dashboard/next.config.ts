@@ -5,6 +5,9 @@ import type { NextConfig } from "next";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 const nextConfig: NextConfig = {
+  // The container build sets NEXT_OUTPUT=standalone for a self-contained server.
+  // Local `next start` keeps the default output.
+  ...(process.env.NEXT_OUTPUT === "standalone" ? { output: "standalone" as const } : {}),
   outputFileTracingRoot: repoRoot,
   reactStrictMode: true,
   poweredByHeader: false,

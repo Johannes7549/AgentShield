@@ -59,6 +59,15 @@ It listens on `127.0.0.1:8083` for `/health/live` and `/health/ready`, which rep
 
 MinIO's evidence bucket is `agentshield-evidence`. The server image is `cgr.dev/chainguard/minio` because the upstream `minio/minio` image is no longer published for anonymous pulls. After Compose starts that image, the console is at `http://127.0.0.1:9001`.
 
+## Run everything in containers
+
+```powershell
+docker compose --profile app up -d --build
+docker compose --profile app run --rm control-plane node apps/control-plane/dist/bootstrap.js
+```
+
+This builds and starts the gateway, event relay, control plane, dashboard, and intelligence engine next to the data services. The console is at `http://127.0.0.1:3000`. The bootstrap command creates the owner from `AGENTSHIELD_BOOTSTRAP_*`, which default to the values in `.env.example`. Every image runs as a non-root user on a read-only filesystem with all capabilities dropped, and checks its own health. The gateway has only `sample.echo` unless you set `GATEWAY_TOOLS_CONFIG` to a file you mount into it. `docker compose up -d` without the profile still starts only the data services, for running the applications from source as below.
+
 ## Application processes
 
 ```powershell

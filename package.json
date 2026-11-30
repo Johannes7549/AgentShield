@@ -4,7 +4,7 @@
   "private": true,
   "description": "AgentShield monorepo. Phase 6 console and operations.",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "workspaces": [
     "apps/control-plane",

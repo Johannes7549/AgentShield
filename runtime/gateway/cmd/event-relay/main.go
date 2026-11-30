@@ -21,6 +21,7 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
+	"github.com/agentshield/agentshield/runtime/gateway/internal/probe"
 	"github.com/agentshield/agentshield/runtime/gateway/internal/relay"
 )
 
@@ -30,6 +31,9 @@ func main() {
 	if err != nil {
 		log.Error("configuration", "error", err.Error())
 		os.Exit(1)
+	}
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		os.Exit(probe.Run(cfg.Addr))
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
