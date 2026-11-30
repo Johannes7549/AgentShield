@@ -60,7 +60,9 @@ Then work through the checklist at the top of `overlays/production/kustomization
 3. Set your hosts and TLS.
 4. Point the config at your managed PostgreSQL, Redis, NATS with TLS, and S3-compatible storage with TLS.
 
-The services refuse to start in production mode with the schema owner's database URL, plain NATS, plain object storage, or a missing analyzer token. To enforce signatures at admission, add a policy controller such as Sigstore's policy-controller or Kyverno with the identity above.
+The services refuse to start in production mode with the schema owner's database URL, plain NATS, plain object storage, or a missing analyzer token.
+
+In the production overlay the analyzer runs as a sidecar in each gateway pod and listens on `127.0.0.1:8082`, so its traffic never leaves the pod and production mode's rule against plain HTTP to a remote analyzer is met without TLS. The standalone analyzer Deployment and its policy are removed there. See `docs/adr/0019-analyzer-sidecar-in-production.md`. To run a separate analyzer tier instead, put TLS in front of it and set an `https://` `INTELLIGENCE_URL`. To enforce signatures at admission, add a policy controller such as Sigstore's policy-controller or Kyverno with the identity above.
 
 ## Not included
 

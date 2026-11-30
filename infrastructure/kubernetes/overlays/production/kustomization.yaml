@@ -11,6 +11,11 @@ kind: Kustomization
 # 4. Point REDIS_URL, NATS_URL, and MINIO_ENDPOINT at your managed services.
 namespace: agentshield
 
+#
+# The analyzer runs as a sidecar in each gateway pod and listens on loopback
+# only. Production mode refuses plain HTTP to a non-loopback analyzer, and a
+# loopback listener cannot be reached from outside the pod at all. See
+# docs/adr/0019-analyzer-sidecar-in-production.md.
 resources:
   - ../../base
   - ingress.yaml
@@ -40,8 +45,6 @@ replicas:
     count: 2
   - name: dashboard
     count: 2
-  - name: intelligence
-    count: 2
 
 patches:
   - patch: |-
@@ -52,6 +55,34 @@ patches:
       data:
         AGENTSHIELD_ENV: production
         DASHBOARD_URL: https://agentshield.example.com
+        INTELLIGENCE_URL: http://127.0.0.1:8082
+  # The analyzer runs inside the gateway pod (analyzer-sidecar.yaml), so the
+  # standalone analyzer and its policy are removed.
+  - patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: intelligence
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: intelligence
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: intelligence
+  - patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: intelligence
+  - path: analyzer-sidecar.yaml
   # Spread replicas across nodes where the scheduler can.
   - target:
       kind: Deployment

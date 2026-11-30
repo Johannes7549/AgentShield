@@ -1,0 +1,77 @@
+# Strategic merge patch: run the intelligence engine inside each gateway pod.
+#
+# It listens on 127.0.0.1:8082, so only the gateway container in the same pod
+# can reach it, and the gateway's INTELLIGENCE_URL (http://127.0.0.1:8082) is
+# a loopback address that production mode accepts. Metrics stay on 9082, which
+# the base allow-metrics-scrape policy already admits for scraper pods.
+#
+# Probes use exec because the kubelet cannot reach a loopback listener; the
+# command is the image's own HEALTHCHECK.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+spec:
+  template:
+    spec:
+      # Same pod-level settings as the base gateway, repeated so this file is
+      # locked down on its own. Merging identical values changes nothing.
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: intelligence
+          image: agentshield/intelligence
+          ports:
+            - name: analyzer-metrics
+              containerPort: 9082
+          env:
+            - name: AGENTSHIELD_ENV
+              valueFrom:
+                configMapKeyRef:
+                  name: agentshield-config
+                  key: AGENTSHIELD_ENV
+            - name: INTELLIGENCE_HTTP_ADDR
+              value: 127.0.0.1:8082
+            - name: INTELLIGENCE_METRICS_ADDR
+              value: 0.0.0.0:9082
+            - name: INTELLIGENCE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: agentshield-intelligence
+                  key: INTELLIGENCE_TOKEN
+          readinessProbe:
+            exec:
+              command:
+                - python
+                - -I
+                - -c
+                - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8082/health/ready', timeout=2).status == 200 else 1)"
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command:
+                - python
+                - -I
+                - -c
+                - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8082/health/live', timeout=2).status == 200 else 1)"
+            periodSeconds: 20
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
