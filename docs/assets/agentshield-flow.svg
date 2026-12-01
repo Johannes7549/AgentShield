@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 380" width="960" height="380" role="img" aria-labelledby="t d">
+  <title id="t">How AgentShield handles a tool call</title>
+  <desc id="d">An agent's signed tool call passes through the AgentShield gateway: signature check, policy, budgets and circuit breaker, and content scan, before a tool adapter runs it. Denied calls stop at the policy step. Calls that need a person wait for approval. Every decision is written to a tamper-evident audit log.</desc>
+  <style>
+    .bg { fill: #0b0d12; }
+    .box { fill: #151923; stroke: #2a3142; stroke-width: 1.5; }
+    .gw { fill: #10162a; stroke: #2563eb; stroke-width: 1.5; }
+    .lbl { font: 600 15px -apple-system, "Segoe UI", Inter, Helvetica, Arial, sans-serif; fill: #f4f5f7; }
+    .sub { font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #a1a1aa; }
+    .cap { font: 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #6b7280; letter-spacing: .12em; }
+    .edge { stroke: #3a4256; stroke-width: 1.5; fill: none; }
+    .ok { fill: #20c997; }
+    .bad { fill: #f87171; }
+    .wait { fill: #f59e0b; }
+    .tag { font: 600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10z" fill="#3a4256"/></marker>
+  </defs>
+
+  <rect class="bg" width="960" height="380" rx="16"/>
+  <text class="cap" x="28" y="34">AGENTSHIELD · EVERY TOOL CALL, CHECKED OUTSIDE THE AGENT</text>
+
+  <!-- agent -->
+  <rect class="box" x="24" y="108" width="140" height="64" rx="10"/>
+  <text class="lbl" x="94" y="135" text-anchor="middle">Agent</text>
+  <text class="sub" x="94" y="155" text-anchor="middle">signed by the SDK</text>
+
+  <!-- gateway frame -->
+  <rect class="gw" x="196" y="72" width="560" height="136" rx="14"/>
+  <text class="cap" x="214" y="94" style="fill:#60a5fa">GATEWAY</text>
+  <path d="M190 190 H 772" stroke="#1f2a44" stroke-width="1" stroke-dasharray="3 5" fill="none"/>
+
+  <rect class="box" x="214" y="108" width="120" height="64" rx="10"/>
+  <text class="lbl" x="274" y="135" text-anchor="middle">Signature</text>
+  <text class="sub" x="274" y="155" text-anchor="middle">Ed25519</text>
+
+  <rect class="box" x="348" y="108" width="120" height="64" rx="10"/>
+  <text class="lbl" x="408" y="135" text-anchor="middle">Policy</text>
+  <text class="sub" x="408" y="155" text-anchor="middle">allow/deny/approve</text>
+
+  <rect class="box" x="482" y="108" width="128" height="64" rx="10"/>
+  <text class="lbl" x="546" y="135" text-anchor="middle">Budgets</text>
+  <text class="sub" x="546" y="155" text-anchor="middle">+ circuit breaker</text>
+
+  <rect class="box" x="624" y="108" width="120" height="64" rx="10"/>
+  <text class="lbl" x="684" y="135" text-anchor="middle">Content scan</text>
+  <text class="sub" x="684" y="155" text-anchor="middle">injection · secrets</text>
+
+  <!-- adapter / tools -->
+  <rect class="box" x="788" y="108" width="148" height="64" rx="10"/>
+  <text class="lbl" x="862" y="135" text-anchor="middle">Tool adapter</text>
+  <text class="sub" x="862" y="155" text-anchor="middle">runs the real call</text>
+
+  <!-- edges -->
+  <path class="edge" d="M164 140 H 210" marker-end="url(#a)"/>
+  <path class="edge" d="M334 140 H 344" marker-end="url(#a)"/>
+  <path class="edge" d="M468 140 H 478" marker-end="url(#a)"/>
+  <path class="edge" d="M610 140 H 620" marker-end="url(#a)"/>
+  <path class="edge" d="M756 140 H 784" marker-end="url(#a)"/>
+
+  <!-- approval + audit -->
+  <rect class="box" x="348" y="246" width="190" height="56" rx="10"/>
+  <text class="lbl" x="443" y="270" text-anchor="middle">Human approval</text>
+  <text class="sub" x="443" y="289" text-anchor="middle">one-time, via console</text>
+  <path class="edge" d="M408 172 V 242" marker-end="url(#a)"/>
+
+  <rect class="box" x="560" y="246" width="376" height="56" rx="10"/>
+  <text class="lbl" x="748" y="270" text-anchor="middle">Audit log · tamper-evident</text>
+  <text class="sub" x="748" y="289" text-anchor="middle">every decision · outbox → NATS · PostgreSQL</text>
+  <path class="edge" d="M684 208 V 242" marker-end="url(#a)"/>
+
+  <!-- legend -->
+  <circle class="ok" cx="34" cy="344" r="5"/><text class="sub" x="46" y="348">allowed call</text>
+  <circle class="bad" cx="150" cy="344" r="5"/><text class="sub" x="162" y="348">blocked by policy</text>
+  <circle class="wait" cx="300" cy="344" r="5"/><text class="sub" x="312" y="348">held for approval</text>
+
+  <!-- animated calls -->
+  <circle class="ok" r="7">
+    <animate attributeName="opacity" values="0;1;1;1;0" keyTimes="0;.05;.8;.95;1" dur="6s" repeatCount="indefinite"/>
+    <animateMotion dur="6s" repeatCount="indefinite" path="M164 140 H 190 V 190 H 772 V 140 H 790" keyPoints="0;1;1" keyTimes="0;.85;1" calcMode="linear"/>
+  </circle>
+  <g>
+    <circle class="bad" r="7">
+      <animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;.33;.36;.6;.66" dur="6s" repeatCount="indefinite"/>
+      <animateMotion dur="6s" repeatCount="indefinite" path="M164 140 H 190 V 190 H 408 V 176" keyPoints="0;0;1;1" keyTimes="0;.35;.52;1" calcMode="linear"/>
+    </circle>
+    <text class="tag" x="408" y="100" text-anchor="middle" style="fill:#f87171" opacity="0">✕ denied
+      <animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;.52;.54;.66;.7" dur="6s" repeatCount="indefinite"/>
+    </text>
+  </g>
+  <circle class="wait" r="7">
+    <animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;.62;.64;.95;1" dur="6s" repeatCount="indefinite"/>
+    <animateMotion dur="6s" repeatCount="indefinite" path="M164 140 H 190 V 190 H 408 V 244" keyPoints="0;0;1;1" keyTimes="0;.63;.9;1" calcMode="linear"/>
+  </circle>
+</svg>

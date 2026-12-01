@@ -1,12 +1,90 @@
+<div align="center">
+
 # AgentShield
 
-**Documentation: [agentshield-docs.vercel.app](https://agentshield-docs.vercel.app)**
+**A security gateway for AI agents. Every tool call is signed, authorized, budgeted, and audited, outside the agent.**
+
+[![CI](https://github.com/Johannes7549/AgentShield/actions/workflows/ci.yml/badge.svg)](https://github.com/Johannes7549/AgentShield/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Docs](https://img.shields.io/badge/docs-agentshield--docs.vercel.app-2563eb)](https://agentshield-docs.vercel.app)
+![Go](https://img.shields.io/badge/gateway-Go-00ADD8)
+![Python](https://img.shields.io/badge/SDK-Python%20%7C%20TypeScript-3776AB)
+
+[Documentation](https://agentshield-docs.vercel.app) · [Quickstart](https://agentshield-docs.vercel.app/docs/quickstart) · [Architecture](docs/ARCHITECTURE.md) · [Security model](docs/SECURITY_MODEL.md)
+
+<img src="docs/assets/agentshield-flow.svg" alt="How AgentShield handles a tool call: signature, policy, budgets, content scan, then the tool adapter. Denied calls stop at policy; some wait for human approval; every decision goes to a tamper-evident audit log." width="900">
+
+</div>
+
+## Why
+
+Once an agent can call real tools (databases, HTTP APIs, payments, email), it is a privileged client of your systems. Most agent frameworks run whatever tool call the model produces. Guardrails inside the agent's own prompt share its failure modes: a prompt injection that talks the model into misbehaving can talk it out of its own checks too.
+
+AgentShield moves enforcement **outside the agent**. Agents sign each request; a gateway verifies it, applies policy, budgets, and content checks, executes the tool through an adapter, and records the decision. The LangGraph, LangChain, CrewAI, and MCP integrations cannot run a tool locally: every call goes through the gateway.
+
+## Features
+
+| | |
+| --- | --- |
+| **Identity** | Ed25519-signed requests over the raw body. Owners rotate, suspend, and revoke agent credentials. |
+| **Policy** | Deterministic `allow` / `deny` / `require_approval` in an in-process Go engine. Missing policy is deny. |
+| **Human approval** | Held calls wait for a person in the console. Each approval is consumed once. |
+| **Limits** | Request, tool-call, and token budgets. Repeated adapter failures open a circuit breaker. |
+| **Content analysis** | Prompt-injection detection on tool results and secret-leak detection on arguments. |
+| **Safe adapters** | `http.request` reaches only configured hosts, injects their credentials (the agent never holds them), and refuses internal networks. |
+| **Audit & evidence** | Hash-chained audit records, a transactional outbox to NATS JetStream, and evidence bundles in object storage. |
+| **Operations** | A role-aware Next.js console, incidents, chaos scenarios, Prometheus metrics, a Grafana dashboard, Kubernetes manifests, and signed images. |
+
+## Quick start
+
+Requires Docker with Compose v2.
+
+```bash
+git clone https://github.com/Johannes7549/AgentShield.git
+cd AgentShield
+docker compose --profile app up -d --build
+docker compose --profile app run --rm control-plane node apps/control-plane/dist/bootstrap.js
+```
+
+The console runs at http://127.0.0.1:3000 (local development credentials are in `.env.example`). Then follow the [Quickstart](https://agentshield-docs.vercel.app/docs/quickstart) to register an agent key, write a policy, and send your first signed tool call with the Python SDK.
+
+## Use it from LangChain
+
+```bash
+python -m pip install ./sdk/python ./integrations/langchain
+```
+
+```python
+from agentshield_langchain import GatewayTool, ToolSpec
+from agentshield_sdk import Client
+
+client = Client(gateway="http://127.0.0.1:8081", agent_id=AGENT_ID, organization_id=ORG_ID, seed=SEED)
+
+fetch_page = GatewayTool(
+    client,
+    ToolSpec(
+        name="fetch_page",
+        description="Fetch a public web page over HTTPS.",
+        tool_name="http.request",
+        operation="http.get",
+        parameters={"type": "object", "properties": {"query": {"type": "object"}}},
+    ),
+)
+
+agent = create_agent(model, [fetch_page])  # the tool has no local function: it runs only in the gateway
+```
+
+Denials, pending approvals, and errors come back to the model as readable tool results, not exceptions. Integrations for [LangGraph](integrations/langgraph), [CrewAI](integrations/crewai), and [MCP](integrations/mcp) work the same way, and there is a [TypeScript SDK](sdk/typescript).
+
+> **Try the idea in your browser:** an [interactive simulation](https://www.yohannesbekele.dev/lab/agent-security-simulator) of an AgentShield-style gateway lets you launch attacks (privilege escalation, prompt injection, replay, forged signatures) and see which layer stops them. It is a browser-only simulation, not this codebase.
+
+## What is implemented
 
 AgentShield is a security and reliability layer for autonomous agents. Tool calls are authenticated, authorized, and recorded outside the agent that requested them. This repository implements that path for registered agents, the `sample.echo` adapter, and an `http.request` adapter that reaches only configured hosts, injects their credentials, and refuses internal networks. Owners can rotate, suspend, and revoke credentials. An approver can approve or reject a pending request, and the gateway consumes an approval once. Signed calls are counted against request, tool-call, and token budgets. Repeated adapter failures open a circuit. Oversized arguments and a burst of denies open incidents that an auditor can list. An owner or admin can run a chaos scenario, and a missing observation is stored as a failure. Python and TypeScript clients sign the request. LangGraph, LangChain, CrewAI, and MCP send every tool call through those clients and cannot run a tool locally.
 
 The control plane and gateway answer liveness. Readiness is 200 only when their databases answer. The dashboard is an operations console: after sign-in it streams events, lists approvals with the request under review, and lets an operator approve or reject, register, suspend, resume, and revoke agents, edit policies, run chaos scenarios, and manage members. It shows each person only what their role may do. `AGENTSHIELD_ENV=production` requires `DATABASE_URL` to use the `agentshield_app` role.
 
-## Layout
+## Repository layout
 
 ```text
 apps/control-plane          NestJS management API
