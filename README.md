@@ -12,7 +12,9 @@
 
 [Documentation](https://agentshield-docs.vercel.app) · [Quickstart](https://agentshield-docs.vercel.app/docs/quickstart) · [Architecture](docs/ARCHITECTURE.md) · [Security model](docs/SECURITY_MODEL.md)
 
-<img src="docs/assets/agentshield-flow.svg" alt="How AgentShield handles a tool call: signature, policy, budgets, content scan, then the tool adapter. Denied calls stop at policy; some wait for human approval; every decision goes to a tamper-evident audit log." width="900">
+<img src="docs/assets/demo.gif" alt="Demo: an agent makes four signed tool calls through the gateway. One is allowed and executed, one is denied by policy, one is held for human approval, and one signed with an unregistered key is rejected. The console then shows the live events, the held request, its one-time approval, and the hash-chained audit log." width="900">
+
+<sub>Recorded against a local stack with <a href="examples/policy-demo/demo.py"><code>examples/policy-demo</code></a>.</sub>
 
 </div>
 
@@ -21,6 +23,10 @@
 Once an agent can call real tools (databases, HTTP APIs, payments, email), it is a privileged client of your systems. Most agent frameworks run whatever tool call the model produces. Guardrails inside the agent's own prompt share its failure modes: a prompt injection that talks the model into misbehaving can talk it out of its own checks too.
 
 AgentShield moves enforcement **outside the agent**. Agents sign each request; a gateway verifies it, applies policy, budgets, and content checks, executes the tool through an adapter, and records the decision. The LangGraph, LangChain, CrewAI, and MCP integrations cannot run a tool locally: every call goes through the gateway.
+
+## How it works
+
+<p align="center"><img src="docs/assets/agentshield-flow.svg" alt="How AgentShield handles a tool call: signature, policy, budgets, content scan, then the tool adapter. Denied calls stop at policy; some wait for human approval; every decision goes to a tamper-evident audit log." width="900"></p>
 
 ## Features
 
@@ -46,7 +52,7 @@ docker compose --profile app up -d --build
 docker compose --profile app run --rm control-plane node apps/control-plane/dist/bootstrap.js
 ```
 
-The console runs at http://127.0.0.1:3000 (local development credentials are in `.env.example`). Then follow the [Quickstart](https://agentshield-docs.vercel.app/docs/quickstart) to register an agent key, write a policy, and send your first signed tool call with the Python SDK.
+The console runs at http://127.0.0.1:3000 (local development credentials are in `.env.example`). Then follow the [Quickstart](https://agentshield-docs.vercel.app/docs/quickstart) to register an agent key, write a policy, and send your first signed tool call with the Python SDK. To reproduce the demo above, use the policy in [`examples/policy-demo`](examples/policy-demo/demo.py) and run that script.
 
 ## Use it from LangChain
 
