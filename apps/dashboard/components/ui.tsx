@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { ago } from "../lib/insights";
 import { cn } from "../lib/utils";
 import { Icon, type IconName } from "./icons";
@@ -288,3 +288,29 @@ export function when(value: string | null | undefined): string {
 
 export const field =
   "w-full rounded-lg border border-line bg-ink/80 px-3 py-2 text-sm text-slate-100 placeholder:text-muted focus:border-accent/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60";
+
+/**
+ * A password field with a button that shows or hides what was typed. The text
+ * goes back to hidden whenever the field is cleared, e.g. after a sign-in.
+ */
+export function PasswordInput({ className, value, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "type">) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (value === "") setShown(false);
+  }, [value]);
+  return (
+    <div className="relative mt-1">
+      <input {...props} value={value} type={shown ? "text" : "password"} className={cn(field, "pr-10", className)} />
+      <button
+        type="button"
+        onClick={() => setShown((now) => !now)}
+        aria-label={shown ? "Hide password" : "Show password"}
+        aria-pressed={shown}
+        title={shown ? "Hide password" : "Show password"}
+        className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-lg text-muted transition hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+      >
+        <Icon name={shown ? "eye-off" : "eye"} />
+      </button>
+    </div>
+  );
+}

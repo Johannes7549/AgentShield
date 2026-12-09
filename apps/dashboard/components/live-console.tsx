@@ -17,7 +17,7 @@ import { Audit, Overview } from "./overview";
 import { Policies } from "./policies";
 import { Rejected, Requests } from "./requests";
 import { Icon } from "./icons";
-import { Button, Notice, Skeleton, field } from "./ui";
+import { Button, Notice, PasswordInput, Skeleton, field } from "./ui";
 
 const client = new QueryClient({
   defaultOptions: {
@@ -289,12 +289,10 @@ function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
         </label>
         <label className="block text-xs text-muted">
           Password
-          <input
-            type="password"
+          <PasswordInput
             autoComplete="current-password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            className={`${field} mt-1`}
             required
           />
         </label>
