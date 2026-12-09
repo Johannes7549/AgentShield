@@ -5,7 +5,7 @@ import { useState, type FormEvent } from "react";
 import { describeError, getJson, sendJson } from "../lib/api";
 import { assignableRoles } from "../lib/permissions";
 import type { CurrentSession, Member, NewMember, Page, Role } from "../lib/types";
-import { Badge, Button, ConfirmButton, Empty, Mono, Notice, Panel, field, when } from "./ui";
+import { Badge, Button, ConfirmButton, Empty, Mono, Notice, Panel, PasswordInput, field, when } from "./ui";
 
 export function Members({ session }: { session: CurrentSession }) {
   const queryClient = useQueryClient();
@@ -284,23 +284,19 @@ export function ChangePassword({
       >
         <label className="block text-xs text-muted">
           Current password
-          <input
-            type="password"
+          <PasswordInput
             autoComplete="current-password"
             value={current}
             onChange={(event) => setCurrent(event.target.value)}
-            className={`${field} mt-1`}
             required
           />
         </label>
         <label className="block text-xs text-muted">
           New password
-          <input
-            type="password"
+          <PasswordInput
             autoComplete="new-password"
             value={next}
             onChange={(event) => setNext(event.target.value)}
-            className={`${field} mt-1`}
             minLength={12}
             maxLength={128}
             required
@@ -308,12 +304,10 @@ export function ChangePassword({
         </label>
         <label className="block text-xs text-muted">
           New password again
-          <input
-            type="password"
+          <PasswordInput
             autoComplete="new-password"
             value={repeat}
             onChange={(event) => setRepeat(event.target.value)}
-            className={`${field} mt-1`}
             required
           />
         </label>

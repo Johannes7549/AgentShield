@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { tokenFromHash } from "../lib/invite-token";
-import { Button, Notice, field, when } from "./ui";
+import { Button, Notice, PasswordInput, when } from "./ui";
 
 interface Invitation {
   email: string;
@@ -107,12 +107,10 @@ export function AcceptInvitation() {
             <input type="email" autoComplete="username" value={state.invitation.email} readOnly hidden />
             <label className="block text-xs text-muted">
               Password
-              <input
-                type="password"
+              <PasswordInput
                 autoComplete="new-password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                className={`${field} mt-1`}
                 minLength={12}
                 maxLength={128}
                 required
@@ -120,12 +118,10 @@ export function AcceptInvitation() {
             </label>
             <label className="block text-xs text-muted">
               Password again
-              <input
-                type="password"
+              <PasswordInput
                 autoComplete="new-password"
                 value={repeat}
                 onChange={(event) => setRepeat(event.target.value)}
-                className={`${field} mt-1`}
                 required
               />
             </label>
