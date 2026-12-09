@@ -3,11 +3,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiError, describeError, getJson, sendJson } from "../lib/api";
-import { REFUSAL_TYPES, checkpoints, checksOf, eventLabel, pathFor, reasonLabel } from "../lib/journey";
+import { REFUSAL_TYPES, checkpoints, checksOf, pathFor } from "../lib/journey";
 import type { LabRun, LabScenario, SecurityEventDetail } from "../lib/types";
 import { cn } from "../lib/utils";
 import { Icon, type IconName } from "./icons";
-import { Pipeline, PipelineVerdict } from "./pipeline";
+import { runWasBlocked } from "../lib/scene";
+import { AttackScene, WireLog, useReplay } from "./attack-scene";
+import { PipelineVerdict } from "./pipeline";
 import { Button, Empty, Mono, Notice, Skeleton } from "./ui";
 
 /** Shared with the console shell, which hides the section when the lab is off. */
@@ -78,27 +80,28 @@ export function Lab() {
     return <Skeleton rows={6} />;
   }
   const scenarios = lab.data.scenarios;
-  const done = Object.keys(runs).length;
+  const attacks = Object.values(runs).filter((item) => item.scenario.id !== "normal-call");
+  const blocked = attacks.filter((item) => runWasBlocked(item.steps)).length;
+  const totalAttacks = scenarios.filter((scenario) => scenario.id !== "normal-call").length;
+  const normal = runs["normal-call"];
   return (
     <div className="space-y-6">
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-accent/20 bg-gradient-to-br from-accent/10 to-panel p-5 shadow-card">
-        <div className="max-w-3xl">
-          <p className="text-[15px] font-semibold">Attack your own gateway</p>
-          <p className="mt-1 text-sm text-muted">
-            Each card sends real, signed requests as <Mono>test-lab-agent</Mono>. Its private key lives only in the control
-            plane&apos;s memory, and nothing here touches your real agents. Every result shows exactly where the gateway
-            stopped the request.
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          {done > 0 ? (
-            <span className="text-xs text-muted">
-              {done} of {scenarios.length} run
-            </span>
-          ) : null}
-          <Button tone="accent" disabled={run.isPending || runningAll} onClick={() => void runAll(scenarios)}>
-            <Icon name="zap" /> {runningAll ? "Running all…" : "Run all attacks"}
-          </Button>
+      <section className="relative overflow-hidden rounded-xl border border-accent/20 bg-gradient-to-br from-accent/10 via-panel to-panel p-5 shadow-card">
+        <div aria-hidden className="scene-floor pointer-events-none absolute inset-x-[-40%] bottom-0 h-[160%] opacity-40" />
+        <div className="relative flex flex-wrap items-center justify-between gap-6">
+          <div className="max-w-2xl">
+            <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-accent/80">Live fire · development only</p>
+            <p className="mt-1 text-xl font-semibold tracking-tight">Attack your own gateway</p>
+            <p className="mt-1 text-sm text-muted">
+              Each card sends real, signed requests as <Mono>test-lab-agent</Mono>. Its private key lives only in the
+              control plane&apos;s memory, and nothing here touches your real agents. Watch each request travel through the
+              gateway&apos;s checks and see the record it leaves behind.
+            </p>
+            <Button className="mt-4" tone="accent" disabled={run.isPending || runningAll} onClick={() => void runAll(scenarios)}>
+              <Icon name="zap" /> {runningAll ? "Running all…" : "Run all attacks"}
+            </Button>
+          </div>
+          <ScoreRing blocked={blocked} run={attacks.length} total={totalAttacks} normalAllowed={normal ? !runWasBlocked(normal.steps) : undefined} />
         </div>
       </section>
       <div className="grid items-start gap-4 xl:grid-cols-2">
@@ -144,6 +147,57 @@ export function Lab() {
   );
 }
 
+function ScoreRing({ blocked, run, total, normalAllowed }: { blocked: number; run: number; total: number; normalAllowed?: boolean }) {
+  const radius = 42;
+  const circumference = 2 * Math.PI * radius;
+  const share = run === 0 ? 0 : blocked / run;
+  const perfect = run > 0 && blocked === run;
+  return (
+    <div className="flex items-center gap-5">
+      <div className="relative h-28 w-28">
+        <svg viewBox="0 0 100 100" className="h-28 w-28 -rotate-90" aria-hidden>
+          <circle cx="50" cy="50" r={radius} fill="none" stroke="rgba(148,163,184,0.15)" strokeWidth="7" />
+          <circle
+            cx="50"
+            cy="50"
+            r={radius}
+            fill="none"
+            stroke={perfect ? "#34d399" : run === 0 ? "#5eead4" : "#fbbf24"}
+            strokeWidth="7"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={circumference * (1 - share)}
+            style={{ transition: "stroke-dashoffset 700ms ease-out", filter: `drop-shadow(0 0 6px ${perfect ? "#34d39988" : "#5eead466"})` }}
+          />
+        </svg>
+        <div className="absolute inset-0 grid place-items-center text-center">
+          <span>
+            <span className="block font-mono text-2xl font-semibold tabular-nums">
+              {blocked}
+              <span className="text-base text-slate-500">/{run}</span>
+            </span>
+            <span className="block text-[10px] uppercase tracking-[0.14em] text-muted">blocked</span>
+          </span>
+        </div>
+      </div>
+      <ul className="space-y-1.5 text-xs">
+        <li className="flex items-center gap-2">
+          <span className={cn("h-2 w-2 rounded-full", perfect ? "bg-ok" : run === 0 ? "bg-slate-600" : "bg-warn")} />
+          {run === 0 ? "No attacks run yet" : `${blocked} of ${run} attacks blocked`}
+        </li>
+        <li className="flex items-center gap-2 text-muted">
+          <span className="h-2 w-2 rounded-full bg-slate-600" />
+          {total - run > 0 ? `${total - run} attack${total - run === 1 ? "" : "s"} not run` : "Every attack run"}
+        </li>
+        <li className={cn("flex items-center gap-2", normalAllowed === undefined ? "text-muted" : normalAllowed ? "text-emerald-300" : "text-rose-300")}>
+          <span className={cn("h-2 w-2 rounded-full", normalAllowed === undefined ? "bg-slate-600" : normalAllowed ? "bg-ok" : "bg-bad")} />
+          {normalAllowed === undefined ? "Normal call not run" : normalAllowed ? "Normal call allowed" : "Normal call was refused"}
+        </li>
+      </ul>
+    </div>
+  );
+}
+
 function LabResult({ result }: { result: LabRun }) {
   // The record to draw: the last refusal, or else the last decision or run.
   const focus =
@@ -157,6 +211,10 @@ function LabResult({ result }: { result: LabRun }) {
   const payload = detail.data?.payload_redacted ?? {};
   const checks = detail.data ? checkpoints(checksOf(payload), pathFor(detail.data.event_type, payload)) : [];
   const reason = focus && isRefusal(focus.event_type) ? focus.reason ?? undefined : undefined;
+  const endpoint =
+    typeof payload.endpoint === "string" ? payload.endpoint : detail.data?.event_type === "tool.executed" ? "execute" : "authorize";
+  const [replayCount, setReplayCount] = useState(0);
+  const replay = useReplay(checks, `${focus?.id ?? ""}-${replayCount}`);
 
   return (
     <div className="mt-4 animate-fade-in space-y-4 border-t border-line pt-4">
@@ -179,13 +237,25 @@ function LabResult({ result }: { result: LabRun }) {
       </div>
 
       {focus ? (
-        <div>
-          <p className="mb-2 text-[11px] uppercase tracking-[0.12em] text-muted">What AgentShield recorded</p>
-          {detail.isPending ? <Skeleton rows={1} /> : null}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] uppercase tracking-[0.12em] text-muted">What AgentShield recorded</p>
+            {replay.done ? (
+              <button
+                type="button"
+                onClick={() => setReplayCount((value) => value + 1)}
+                className="inline-flex items-center gap-1 text-xs text-muted transition-colors hover:text-accent"
+              >
+                <Icon name="repeat" className="h-3.5 w-3.5" /> Replay
+              </button>
+            ) : null}
+          </div>
+          {detail.isPending ? <Skeleton rows={3} /> : null}
           {detail.data ? (
             <>
-              <PipelineVerdict checks={checks} reason={reason} />
-              <Pipeline checks={checks} compact />
+              <AttackScene checks={checks} endpoint={endpoint} at={replay.at} done={replay.done} />
+              {replay.done ? <PipelineVerdict checks={checks} reason={reason} /> : null}
+              <WireLog checks={checks} at={replay.at} done={replay.done} occurredAt={detail.data.occurred_at} payload={payload} audit={detail.data.audit} />
             </>
           ) : null}
         </div>
@@ -196,11 +266,10 @@ function LabResult({ result }: { result: LabRun }) {
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
         {result.events
           .filter((event) => isRefusal(event.event_type))
-          .slice(0, 3)
+          .slice(0, 1)
           .map((event) => (
             <a key={event.id} className="inline-flex items-center gap-1 text-accent hover:underline" href={`#rejected/${event.id}`}>
-              {eventLabel(event.event_type)}
-              {event.reason ? <span className="text-muted">({reasonLabel(event.reason).replace(/\..*$/, "")})</span> : null}
+              Open the rejection record <Icon name="arrow-right" className="h-3.5 w-3.5" />
             </a>
           ))}
         {result.execution_id ? (
