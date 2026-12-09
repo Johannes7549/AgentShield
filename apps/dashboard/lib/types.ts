@@ -130,7 +130,10 @@ export interface LabRun {
 }
 
 export interface AuditLink {
-  sequence: number;
+  /** A Postgres bigint, which arrives as a string. */
+  sequence: number | string;
+  event_id: string;
+  prev_hash: string;
   event_hash: string;
 }
 
