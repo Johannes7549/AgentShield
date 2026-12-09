@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -351,8 +352,10 @@ func (p *Postgres) complete(ctx context.Context, call authz.Executable, outcome 
 	if tag.RowsAffected() != 1 {
 		return authz.ExecuteResult{}, authz.ErrConflict
 	}
+	checks := append(append([]authz.Check{}, call.Checks...), outcome.Checks...)
 	eventPayload, err := auditchain.Canonical(map[string]any{
 		"adapter":     name,
+		"checks":      checkList(checks),
 		"decision_id": call.DecisionID,
 		"operation":   call.Operation,
 		"resource":    call.Resource,
@@ -590,7 +593,7 @@ func (p *Postgres) saveOnce(ctx context.Context, record authz.Record) (authz.Sav
 		return authz.Saved{}, err
 	}
 
-	eventPayload, err := eventDocument(record)
+	eventPayload, err := eventDocument(record, decisionID)
 	if err != nil {
 		return authz.Saved{}, err
 	}
@@ -763,7 +766,7 @@ func insertIncident(ctx context.Context, tx pgx.Tx, record authz.Record, severit
 	return err
 }
 
-func eventDocument(record authz.Record) ([]byte, error) {
+func eventDocument(record authz.Record, decisionID string) ([]byte, error) {
 	parsed, err := jsondoc.Parse(record.ArgumentsRedacted)
 	if err != nil {
 		return nil, err
@@ -772,13 +775,133 @@ func eventDocument(record authz.Record) ([]byte, error) {
 	if !ok {
 		return nil, errors.New("redacted arguments are not an object")
 	}
-	return auditchain.Canonical(map[string]any{
-		"arguments": arguments,
-		"operation": record.Operation,
-		"outcome":   string(record.Decision.Outcome),
-		"reason":    record.Decision.Explanation.Reason,
-		"resource":  record.Resource,
-		"tool_name": record.ToolName,
+	document := map[string]any{
+		"arguments":      arguments,
+		"arguments_hash": record.ArgumentsHash,
+		"checks":         checkList(record.Checks),
+		"decision_id":    decisionID,
+		"operation":      record.Operation,
+		"outcome":        string(record.Decision.Outcome),
+		"reason":         record.Decision.Explanation.Reason,
+		"resource":       record.Resource,
+		"tool_name":      record.ToolName,
+	}
+	if rule := record.Decision.Explanation.MatchedRule; rule != "" {
+		document["matched_rule"] = rule
+	}
+	return auditchain.Canonical(document)
+}
+
+// checkList converts checks to plain values the canonical encoder accepts.
+func checkList(checks []authz.Check) []any {
+	out := make([]any, 0, len(checks))
+	for _, check := range checks {
+		entry := map[string]any{"step": check.Step, "status": check.Status}
+		if check.Detail != "" {
+			entry["detail"] = check.Detail
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+// Reject appends a refused request to the organization's audit chain and
+// opens an incident when refusals repeat. The request body is not stored,
+// only its hash: the body was not verified.
+func (p *Postgres) Reject(ctx context.Context, rejection authz.Rejection) error {
+	tx, err := p.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := setOrganization(ctx, tx, rejection.OrganizationID); err != nil {
+		return err
+	}
+	occurred := rejection.OccurredAt.UTC().Truncate(time.Microsecond)
+	if rejection.OccurredAt.IsZero() {
+		occurred = time.Now().UTC().Truncate(time.Microsecond)
+	}
+	document := map[string]any{
+		"body_sha256": rejection.BodySHA256,
+		"checks":      checkList(rejection.Checks),
+		"code":        rejection.Code,
+		"endpoint":    rejection.Endpoint,
+		"reason":      rejection.Reason,
+		"status":      strconv.Itoa(rejection.Status),
+	}
+	if rejection.RemoteAddr != "" {
+		document["remote_addr"] = rejection.RemoteAddr
+	}
+	if rejection.DecisionID != "" {
+		document["decision_id"] = rejection.DecisionID
+	}
+	payload, err := auditchain.Canonical(document)
+	if err != nil {
+		return err
+	}
+	// The event links to the execution only when it exists: the column
+	// references executions.
+	execution := ""
+	if rejection.ExecutionID != "" {
+		var found bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM executions WHERE organization_id = $1 AND id = $2)`,
+			rejection.OrganizationID, rejection.ExecutionID).Scan(&found); err != nil {
+			return err
+		}
+		if found {
+			execution = rejection.ExecutionID
+		}
+	}
+	if err := appendAudit(ctx, tx, rejection.OrganizationID, rejection.AgentID, execution, rejection.Kind, payload, occurred); err != nil {
+		return err
+	}
+	if err := noteRejection(ctx, tx, rejection); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// noteRejection opens an incident on the first replay an agent sends in ten
+// minutes, and when one agent's refusals reach RejectBurst in ten minutes.
+func noteRejection(ctx context.Context, tx pgx.Tx, rejection authz.Rejection) error {
+	record := authz.Record{OrganizationID: rejection.OrganizationID, AgentID: rejection.AgentID}
+	if rejection.Reason == "replay" {
+		var replays int
+		if err := tx.QueryRow(ctx, `
+			SELECT count(*) FROM security_events
+			WHERE organization_id = $1 AND agent_id = $2 AND event_type = $3
+			  AND payload_redacted->>'reason' = 'replay'
+			  AND occurred_at > now() - interval '10 minutes'`,
+			rejection.OrganizationID, rejection.AgentID, authz.EventRequestRejected).Scan(&replays); err != nil {
+			return err
+		}
+		if replays == 1 {
+			if err := insertIncident(ctx, tx, record, "high", "a signed request was replayed", "replay_detected", map[string]any{
+				"rule":        "replay_detected",
+				"endpoint":    rejection.Endpoint,
+				"body_sha256": rejection.BodySHA256,
+				"remote_addr": rejection.RemoteAddr,
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	var refusals int
+	if err := tx.QueryRow(ctx, `
+		SELECT count(*) FROM security_events
+		WHERE organization_id = $1 AND agent_id = $2 AND event_type IN ($3, $4)
+		  AND occurred_at > now() - interval '10 minutes'`,
+		rejection.OrganizationID, rejection.AgentID, authz.EventRequestRejected, authz.EventExecuteRefused).Scan(&refusals); err != nil {
+		return err
+	}
+	if refusals != limits.RejectBurst {
+		return nil
+	}
+	return insertIncident(ctx, tx, record, "high", "repeated refused requests opened an incident", "rejection_burst", map[string]any{
+		"rule":          "rejection_burst",
+		"refusal_count": refusals,
+		"last_reason":   rejection.Reason,
 	})
 }
 
@@ -809,7 +932,7 @@ func appendAudit(ctx context.Context, tx pgx.Tx, organizationID string, agentID 
 		INSERT INTO security_events (
 			id, organization_id, agent_id, execution_id, event_type, payload_redacted, occurred_at
 		) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)`,
-		eventID, organizationID, agentID, executionID, eventType, string(payload), occurred); err != nil {
+		eventID, organizationID, nullUUID(agentID), nullUUID(executionID), eventType, string(payload), occurred); err != nil {
 		return err
 	}
 	_, err = tx.Exec(ctx, `SELECT agentshield_append_audit_link($1, $2, $3, $4)`, organizationID, eventID, link.PrevHash, link.EventHash)
@@ -935,6 +1058,10 @@ func (d Decisions) Record(ctx context.Context, record authz.Record) (authz.Saved
 
 func (d Decisions) Load(ctx context.Context, organizationID string, agentID string, decisionID string) (authz.Executable, error) {
 	return d.DB.LoadDecision(ctx, organizationID, agentID, decisionID)
+}
+
+func (d Decisions) Reject(ctx context.Context, rejection authz.Rejection) error {
+	return d.DB.Reject(ctx, rejection)
 }
 
 func (d Decisions) Finish(ctx context.Context, call authz.Executable, ready func() error, run func() (authz.Outcome, error)) (authz.ExecuteResult, error) {

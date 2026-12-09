@@ -83,6 +83,7 @@ func main() {
 			Adapters:  adapters,
 			Analyzer:  analyzer,
 			Observer:  metrics,
+			Journal:   store.Decisions{DB: postgres},
 		}
 		ready = func(ctx context.Context) error {
 			if err := pool.Ping(ctx); err != nil {

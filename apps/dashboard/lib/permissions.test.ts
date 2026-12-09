@@ -18,6 +18,7 @@ test("each role sees what the control plane allows it", () => {
       "alerts.manage",
       "evidence.read",
       "metrics.read",
+      "lab.run",
     ],
     admin: [
       "agents.register",
@@ -33,6 +34,7 @@ test("each role sees what the control plane allows it", () => {
       "alerts.manage",
       "evidence.read",
       "metrics.read",
+      "lab.run",
     ],
     operator: ["agents.register", "events.read", "metrics.read"],
     auditor: ["events.read", "incidents.read", "audit.read", "alerts.read", "evidence.read", "metrics.read"],

@@ -21,7 +21,10 @@ const (
 	FailureThreshold  = 5
 	ArgumentByteLimit = 4096
 	DenyBurst         = 5
-	AdapterTimeout    = 2 * time.Second
+	// RejectBurst refused requests from one agent in ten minutes open an
+	// incident.
+	RejectBurst    = 5
+	AdapterTimeout = 2 * time.Second
 )
 
 var (

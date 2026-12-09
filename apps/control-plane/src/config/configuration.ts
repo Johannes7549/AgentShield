@@ -44,6 +44,7 @@ const envSchema = z.object({
   MINIO_ROOT_USER: optionalText,
   MINIO_ROOT_PASSWORD: optionalText,
   MINIO_USE_SSL: optionalText,
+  GATEWAY_URL: optionalText,
 });
 
 export interface AppConfig {
@@ -58,6 +59,8 @@ export interface AppConfig {
   dashboardUrl: string;
   /** Set when evidence bundles can be read from object storage. */
   minio?: MinioSettings;
+  /** Gateway origin for the test lab. The lab is off in production and when this is unset. */
+  gatewayUrl?: string;
 }
 
 export const APP_CONFIG = Symbol("APP_CONFIG");
@@ -90,6 +93,18 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     ? parseSmtpUrl(parsed.data.SMTP_URL, parsed.data.MAIL_FROM ?? "AgentShield <no-reply@agentshield.local>", production)
     : undefined;
   const minio = parsed.data.MINIO_ENDPOINT ? parseMinio(parsed.data, production) : undefined;
+  let gatewayUrl: string | undefined;
+  if (parsed.data.GATEWAY_URL) {
+    try {
+      const gateway = new URL(parsed.data.GATEWAY_URL);
+      if (gateway.protocol !== "http:" && gateway.protocol !== "https:") {
+        throw new Error("protocol");
+      }
+      gatewayUrl = gateway.origin;
+    } catch {
+      throw new Error("invalid control plane configuration: GATEWAY_URL");
+    }
+  }
   return {
     environment: parsed.data.AGENTSHIELD_ENV,
     host: parsed.data.CONTROL_PLANE_HOST,
@@ -99,6 +114,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     smtp,
     dashboardUrl,
     minio,
+    gatewayUrl,
   };
 }
 

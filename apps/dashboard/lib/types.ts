@@ -61,6 +61,72 @@ export interface SecurityEvent {
   id: string;
   event_type: string;
   occurred_at: string;
+  agent_id?: string | null;
+  execution_id?: string | null;
+  payload_redacted?: Record<string, unknown>;
+}
+
+export interface ChainLink {
+  sequence: number;
+  prev_hash: string;
+  event_hash: string;
+}
+
+export interface SecurityEventDetail extends SecurityEvent {
+  audit: ChainLink | null;
+}
+
+export interface Journey {
+  execution: {
+    id: string;
+    agent_id: string;
+    agent_name: string | null;
+    status: string;
+    started_at: string;
+    ended_at: string | null;
+    metadata: Record<string, unknown>;
+  };
+  invocations: {
+    id: string;
+    tool_name: string;
+    operation: string;
+    resource: string;
+    arguments_redacted: Record<string, unknown>;
+    arguments_hash: string;
+    requested_at: string;
+    decision: {
+      id: string;
+      outcome: string;
+      risk_level: string;
+      explanation: Record<string, unknown>;
+      decided_at: string;
+    } | null;
+    approval: {
+      id: string;
+      status: string;
+      expires_at: string;
+      decided_by: string | null;
+      decided_at: string | null;
+      decision_reason: string | null;
+      consumed_at: string | null;
+    } | null;
+  }[];
+  events: (SecurityEvent & { payload_redacted: Record<string, unknown>; audit: ChainLink | null })[];
+}
+
+export interface LabScenario {
+  id: string;
+  title: string;
+  sends: string;
+  expect: string;
+}
+
+export interface LabRun {
+  scenario: LabScenario;
+  agent_id: string;
+  steps: { label: string; http_status: number; outcome: string }[];
+  execution_id: string | null;
+  events: { id: string; event_type: string; execution_id: string | null; reason: string | null }[];
 }
 
 export interface AuditLink {

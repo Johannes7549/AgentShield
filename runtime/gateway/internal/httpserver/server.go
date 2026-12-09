@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"time"
 
@@ -227,7 +228,18 @@ func signatureHeaders(r *http.Request) authz.Headers {
 		Nonce:         r.Header.Get(identity.HeaderNonce),
 		Signature:     r.Header.Get(identity.HeaderSignature),
 		Authorization: r.Header.Get("Authorization"),
+		RemoteAddr:    remoteHost(r.RemoteAddr),
 	}
+}
+
+// remoteHost drops the port. Forwarded headers are not trusted: they are set
+// by the caller.
+func remoteHost(addr string) string {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	return host
 }
 
 func writeFailure(w http.ResponseWriter, err error) {

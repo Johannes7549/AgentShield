@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start --port 3000",
     "lint": "tsc --noEmit",
-    "test": "tsx --test lib/health.test.ts lib/proxy-guard.test.ts lib/policy-draft.test.ts lib/permissions.test.ts lib/invite-token.test.ts"
+    "test": "tsx --test lib/health.test.ts lib/proxy-guard.test.ts lib/policy-draft.test.ts lib/permissions.test.ts lib/invite-token.test.ts lib/journey.test.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.105.2",

@@ -11,9 +11,11 @@ import { Agents } from "./agents";
 import { Approvals } from "./approvals";
 import { Alerts } from "./alerts";
 import { Chaos } from "./chaos";
+import { Lab, labIsOff, useLab } from "./lab";
 import { Account, ChangePassword, Members } from "./members";
 import { Audit, Overview } from "./overview";
 import { Policies } from "./policies";
+import { Rejected, Requests } from "./requests";
 import { Button, Notice, field } from "./ui";
 
 const client = new QueryClient({
@@ -33,20 +35,23 @@ export function LiveConsole() {
   );
 }
 
-function sectionFromHash(): SectionId {
+// #requests/<execution id> and #rejected/<event id> open one record.
+function routeFromHash(): { section: SectionId; detail?: string } {
   if (typeof window === "undefined") {
-    return "overview";
+    return { section: "overview" };
   }
-  const id = window.location.hash.slice(1);
-  return sections.some((section) => section.id === id) ? (id as SectionId) : "overview";
+  const [id, detail] = window.location.hash.slice(1).split("/", 2);
+  const section = sections.some((item) => item.id === id) ? (id as SectionId) : "overview";
+  return { section, detail: detail && /^[0-9a-f-]{36}$/i.test(detail) ? detail : undefined };
 }
 
 function ConsoleShell() {
   const queryClient = useQueryClient();
-  const [section, setSection] = useState<SectionId>("overview");
+  const [route, setRoute] = useState<{ section: SectionId; detail?: string }>({ section: "overview" });
+  const section = route.section;
   useEffect(() => {
-    setSection(sectionFromHash());
-    const onHash = () => setSection(sectionFromHash());
+    setRoute(routeFromHash());
+    const onHash = () => setRoute(routeFromHash());
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
@@ -75,7 +80,12 @@ function ConsoleShell() {
     enabled: signedIn && can(role, "approvals.decide"),
     refetchInterval: 5000,
   });
-  const visible = pendingChange ? [] : sections.filter((item) => !item.requires || can(role, item.requires));
+  // The lab section appears only when the control plane says it is on.
+  const lab = useLab(signedIn && can(role, "lab.run"));
+  const labOn = lab.isSuccess || (lab.isError && !labIsOff(lab.error));
+  const visible = pendingChange
+    ? []
+    : sections.filter((item) => (!item.requires || can(role, item.requires)) && (item.id !== "lab" || labOn));
   const shown: SectionId = visible.some((item) => item.id === section) ? section : "overview";
   const pending = (approvals.data?.items ?? []).filter((item) => item.status === "pending").length;
   const openAlerts = useQuery({
@@ -163,11 +173,14 @@ function ConsoleShell() {
           ) : session.data ? (
             <>
               {shown === "overview" ? <Overview agents={agentList} pendingApprovals={pending} role={role} /> : null}
+              {shown === "requests" ? <Requests agents={agentList} executionId={route.detail} /> : null}
+              {shown === "rejected" ? <Rejected agents={agentList} eventId={route.detail} /> : null}
               {shown === "approvals" ? <Approvals agents={agentList} /> : null}
               {shown === "alerts" ? <Alerts agents={agentList} role={role} /> : null}
               {shown === "agents" ? <Agents agents={agentList} loaded={agents.isSuccess} role={role} /> : null}
               {shown === "policies" ? <Policies agents={agentList} role={role} /> : null}
               {shown === "chaos" ? <Chaos agents={agentList} /> : null}
+              {shown === "lab" ? <Lab /> : null}
               {shown === "audit" ? <Audit /> : null}
               {shown === "members" ? <Members session={session.data} /> : null}
               {shown === "account" ? <Account session={session.data} /> : null}

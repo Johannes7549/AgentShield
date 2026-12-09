@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { describeError, getJson, sendJson } from "../lib/api";
+import { eventLabel } from "../lib/journey";
 import { can } from "../lib/permissions";
 import type { Agent, AuditLink, Incident, Page, Role, SecurityEvent } from "../lib/types";
 import { Reliability } from "./reliability";
@@ -101,7 +102,7 @@ export function Overview({ agents, pendingApprovals, role }: { agents: Agent[]; 
             {bars.map((bar) => (
               <div key={bar.name}>
                 <div className="mb-1 flex justify-between text-xs text-muted">
-                  <span className="font-mono">{bar.name}</span>
+                  <span title={bar.name}>{eventLabel(bar.name)}</span>
                   <span>{bar.value}</span>
                 </div>
                 <div className="h-2 rounded bg-ink">
@@ -138,7 +139,17 @@ export function Overview({ agents, pendingApprovals, role }: { agents: Agent[]; 
         <ul className="divide-y divide-line">
           {(events.data?.items ?? []).slice(0, 10).map((event) => (
             <li key={event.id} className="flex justify-between gap-3 py-2 text-sm">
-              <Mono>{event.event_type}</Mono>
+              {event.execution_id ? (
+                <a className="text-accent hover:underline" href={`#requests/${event.execution_id}`}>
+                  {eventLabel(event.event_type)}
+                </a>
+              ) : event.event_type === "request.rejected" || event.event_type === "execute.refused" ? (
+                <a className="text-accent hover:underline" href={`#rejected/${event.id}`}>
+                  {eventLabel(event.event_type)}
+                </a>
+              ) : (
+                <span title={event.event_type}>{eventLabel(event.event_type)}</span>
+              )}
               <span className="text-xs text-muted">{when(event.occurred_at)}</span>
             </li>
           ))}
