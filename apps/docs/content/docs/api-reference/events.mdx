@@ -13,6 +13,8 @@ AgentShield exposes its security record three ways: paged HTTP reads on the cont
 | `tool.executed` | Gateway | An execution completed |
 | `tool.failed` | Gateway | An execution failed (`timeout`, `rejected`, `adapter_error`) |
 | `content.flagged` | Gateway | Content analysis flagged a result or arguments |
+| `request.rejected` | Gateway | A signed request was refused before a decision: bad signature, replay, expired timestamp, malformed request, rate limit. Only requests whose agent id is registered are recorded; others go to the gateway log |
+| `execute.refused` | Gateway | An execute call was refused before the tool ran: unknown decision, missing or pending approval, argument mismatch, already run, open circuit |
 | `agent.registered`, `agent.suspended`, `agent.resumed`, `agent.revoked` | Control plane | Agent lifecycle |
 | `credential.rotated` | Control plane | Key rotation |
 | `approval.decided` | Control plane | Approve or reject |
@@ -22,7 +24,39 @@ AgentShield exposes its security record three ways: paged HTTP reads on the cont
 
 ## Read events
 
-Owner, admin, auditor, and operator. Events are newest first; `limit` is 1–200 (default 50).
+Owner, admin, auditor, and operator. Events are newest first; `limit` is 1–200 (default 50). `type` takes up to ten comma-separated event types.
+
+```bash
+curl "http://127.0.0.1:8080/api/v1/events?type=request.rejected,execute.refused" -H "Authorization: Bearer $TOKEN"
+```
+
+### Checkpoints
+
+`authorization.decided`, `tool.executed`, `tool.failed`, `request.rejected`, and `execute.refused` carry `checks`: each step the request went through, in order, with `status` `passed`, `failed`, or `held` and an optional `detail`. A refusal also carries `reason` (the exact cause, such as `replay` or `bad_signature`), `endpoint`, the `status` and `code` the caller received, `body_sha256`, and `remote_addr`. The caller only ever sees the generic error.
+
+```json title="request.rejected payload"
+{
+  "body_sha256": "9f2c…",
+  "checks": [
+    { "step": "headers", "status": "passed" },
+    { "step": "agent", "status": "passed" },
+    { "step": "freshness", "status": "passed" },
+    { "step": "signature", "status": "passed" },
+    { "step": "replay", "status": "failed", "detail": "this exact signed request was already used once" }
+  ],
+  "code": "unauthenticated",
+  "endpoint": "authorize",
+  "reason": "replay",
+  "remote_addr": "172.18.0.1",
+  "status": "401"
+}
+```
+
+The first replay for an organization in ten minutes opens a high incident, and five refusals from one agent in ten minutes open a `rejection_burst` incident. The gateway records at most 30 refusals per agent per minute; the rest are only logged.
+
+<ApiOperation spec="control-plane" operationId="getEvent" />
+
+<ApiOperation spec="control-plane" operationId="getJourney" />
 
 <ApiOperation spec="control-plane" operationId="listEvents" />
 

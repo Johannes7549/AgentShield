@@ -23,7 +23,9 @@ These OpenAPI documents are the target contract. Implementation status is separa
 | Agent revoke, suspend, resume, and rotate | control plane | Implemented. Resume refuses a revoked agent |
 | `GET /api/v1/approvals`, approve, and reject | control plane | Implemented. The list carries the tool, operation, resource, redacted arguments, and policy reason. `POST /api/v1/approvals` stays closed because the gateway inserts the row |
 | `GET /api/v1/incidents` | control plane | Implemented for owner, admin, and auditor |
-| `GET /api/v1/events` | control plane | Implemented for owner, admin, auditor, and operator |
+| `GET /api/v1/events` | control plane | Implemented for owner, admin, auditor, and operator. `type=` filters by event type, for example `request.rejected,execute.refused` |
+| `GET /api/v1/events/{eventId}`, `GET /api/v1/journeys/{executionId}` | control plane | Implemented for owner, admin, auditor, and operator. A journey is the stored call, decision, approval, and every event with its checkpoints and audit link |
+| `GET /api/v1/lab`, `POST /api/v1/lab/runs` | control plane | Development only, owner and admin. 404 when `AGENTSHIELD_ENV=production` or `GATEWAY_URL` is unset |
 | `GET /api/v1/audit`, audit head export | control plane | Implemented for owner, admin, and auditor |
 | `POST /api/v1/runtime/authorize` | gateway | Implemented |
 | `POST /api/v1/runtime/execute` | gateway | Implemented for `sample.echo` and, when `GATEWAY_TOOLS_CONFIG` enables it, `http.request`. Other tools return 501 |

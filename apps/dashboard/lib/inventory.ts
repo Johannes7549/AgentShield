@@ -5,11 +5,14 @@ import type { Capability } from "./permissions";
 
 export type SectionId =
   | "overview"
+  | "requests"
+  | "rejected"
   | "approvals"
   | "alerts"
   | "agents"
   | "policies"
   | "chaos"
+  | "lab"
   | "audit"
   | "members"
   | "account";
@@ -33,6 +36,18 @@ export const sections: ConsoleSection[] = [
     id: "overview",
     name: "Overview",
     summary: "Counts, open incidents, and the live event stream from the control plane.",
+  },
+  {
+    id: "requests",
+    name: "Requests",
+    summary: "Every agent request and the checkpoints it passed or failed, with the call and result as stored.",
+    requires: "events.read",
+  },
+  {
+    id: "rejected",
+    name: "Rejected",
+    summary: "Requests the gateway turned away, with the exact reason. The caller only saw a generic error.",
+    requires: "events.read",
   },
   {
     id: "approvals",
@@ -61,6 +76,12 @@ export const sections: ConsoleSection[] = [
     name: "Chaos",
     summary: "Run catalog scenarios against the gateway's defenses and read the results.",
     requires: "chaos.run",
+  },
+  {
+    id: "lab",
+    name: "Test lab",
+    summary: "Send real attacks as a throwaway lab agent and watch each one get refused and recorded. Development only.",
+    requires: "lab.run",
   },
   {
     id: "audit",

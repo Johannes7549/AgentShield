@@ -57,6 +57,9 @@ type Headers struct {
 	Nonce         string
 	Signature     string
 	Authorization string
+	// RemoteAddr is the caller's network address. It is recorded with a
+	// refused request.
+	RemoteAddr string
 }
 
 type Principal struct {
@@ -90,6 +93,8 @@ type Record struct {
 	Decision          policy.Decision
 	RawBodyHash       string
 	Risk              string
+	// Checks are the steps the request passed before this decision.
+	Checks []Check
 }
 
 type Saved struct {
@@ -115,6 +120,8 @@ type Executable struct {
 	// Adapter is the registered adapter name. The store records it with
 	// the result.
 	Adapter string
+	// Checks are the steps the execute request passed before dispatch.
+	Checks []Check
 }
 
 // Store persists decisions and executions.
@@ -136,6 +143,8 @@ type Store interface {
 type Outcome struct {
 	Payload  map[string]any
 	Analysis *analysis.Report
+	// Checks are the steps run inside the claim: circuit, tool, scan.
+	Checks []Check
 }
 
 type Nonces interface {
@@ -196,44 +205,90 @@ type Service struct {
 	Run            ToolRunner
 	AdapterTimeout time.Duration
 	Now            func() time.Time
+	// Journal records refused requests in the audit chain. Nil records
+	// nothing.
+	Journal Journal
+
+	gate rejectGate
 }
 
 func (s *Service) Authorize(ctx context.Context, body []byte, headers Headers) (Result, error) {
-	principal, err := s.open(ctx, body, headers)
+	t := &trail{endpoint: "authorize"}
+	result, err := s.authorize(ctx, body, headers, t)
+	if err != nil {
+		s.journal(ctx, EventRequestRejected, headers, body, t, err)
+	}
+	return result, err
+}
+
+func (s *Service) authorize(ctx context.Context, body []byte, headers Headers, t *trail) (Result, error) {
+	principal, err := s.open(ctx, body, headers, t)
 	if err != nil {
 		return Result{}, err
 	}
 	decoded, err := decodeAuthorize(body)
 	if err != nil {
+		t.fail(StepFormat, "invalid_request", "the request body does not match the authorize schema")
 		return Result{}, err
 	}
+	t.pass(StepFormat, "")
 	if err := s.takeLimit(ctx, principal.AgentID, decoded.ToolName, len(body)); err != nil {
+		t.fail(StepRateLimit, "rate_limited", err.Error())
 		return Result{}, err
 	}
+	t.pass(StepRateLimit, "")
+	// The order of these three checks is the order of the deny reasons.
 	if decoded.AgentID != principal.AgentID {
-		return s.record(ctx, principal, decoded, body, policy.Deny("body agent_id does not match the authenticated agent"))
+		t.fail(StepIdentity, "", "body agent_id does not match the signing agent")
+		return s.record(ctx, principal, decoded, body, policy.Deny("body agent_id does not match the authenticated agent"), t)
 	}
 	if reason := inactiveReason(principal); reason != "" {
-		return s.record(ctx, principal, decoded, body, policy.Deny(reason))
+		t.fail(StepAgentStatus, "", reason)
+		return s.record(ctx, principal, decoded, body, policy.Deny(reason), t)
 	}
 	if decoded.OrganizationID != principal.OrganizationID {
-		return s.record(ctx, principal, decoded, body, policy.Deny("organization claim does not match the authenticated agent"))
+		t.fail(StepIdentity, "", "organization claim does not match the signing agent")
+		return s.record(ctx, principal, decoded, body, policy.Deny("organization claim does not match the authenticated agent"), t)
 	}
+	t.pass(StepIdentity, "")
+	t.pass(StepAgentStatus, "")
 
 	organization, agent, err := s.Policies.Load(ctx, principal.OrganizationID, principal.AgentID)
 	if err != nil {
-		return s.record(ctx, principal, decoded, body, policy.Deny("policy load failed"))
+		t.fail(StepPolicyLoaded, "", "policy load failed")
+		return s.record(ctx, principal, decoded, body, policy.Deny("policy load failed"), t)
 	}
 	decision, err := policy.Evaluate(organization, agent, decoded.Operation, decoded.Resource)
 	if err != nil {
-		return s.record(ctx, principal, decoded, body, policy.Deny("policy evaluation failed"))
+		t.fail(StepPolicy, "", "policy evaluation failed")
+		return s.record(ctx, principal, decoded, body, policy.Deny("policy evaluation failed"), t)
 	}
-	return s.record(ctx, principal, decoded, body, decision)
+	detail := decision.Explanation.MatchedRule
+	if detail == "" {
+		detail = decision.Explanation.Reason
+	}
+	switch decision.Outcome {
+	case policy.OutcomeAllow:
+		t.pass(StepPolicy, detail)
+	case policy.OutcomeRequireApproval:
+		t.checks = append(t.checks, Check{Step: StepPolicy, Status: CheckHeld, Detail: detail})
+	default:
+		t.checks = append(t.checks, Check{Step: StepPolicy, Status: CheckFailed, Detail: detail})
+	}
+	return s.record(ctx, principal, decoded, body, decision, t)
 }
 
 func (s *Service) Execute(ctx context.Context, body []byte, headers Headers) (ExecuteResult, error) {
 	tool := ""
-	result, err := s.execute(ctx, body, headers, &tool)
+	t := &trail{endpoint: "execute"}
+	result, err := s.execute(ctx, body, headers, &tool, t)
+	if err != nil {
+		kind := EventExecuteRefused
+		if hasFailed(t.checks, StepHeaders, StepAgent, StepFreshness, StepSignature, StepReplay) {
+			kind = EventRequestRejected
+		}
+		s.journal(ctx, kind, headers, body, t, err)
+	}
 	if s.Observer != nil && tool != "" {
 		outcome := "completed"
 		var failure *Failure
@@ -250,38 +305,51 @@ func (s *Service) Execute(ctx context.Context, body []byte, headers Headers) (Ex
 	return result, err
 }
 
-func (s *Service) execute(ctx context.Context, body []byte, headers Headers, toolName *string) (ExecuteResult, error) {
-	principal, err := s.open(ctx, body, headers)
+func (s *Service) execute(ctx context.Context, body []byte, headers Headers, toolName *string, t *trail) (ExecuteResult, error) {
+	principal, err := s.open(ctx, body, headers, t)
 	if err != nil {
 		return ExecuteResult{}, err
 	}
 	decoded, err := decodeExecute(body)
 	if err != nil {
+		t.fail(StepFormat, "invalid_request", "the request body does not match the execute schema")
 		return ExecuteResult{}, err
 	}
+	t.pass(StepFormat, "")
+	t.decisionID = decoded.DecisionID
 	if reason := inactiveReason(principal); reason != "" {
+		t.fail(StepAgentStatus, "agent_inactive", reason)
 		return ExecuteResult{}, fail(http.StatusForbidden, "forbidden", reason)
 	}
+	t.pass(StepAgentStatus, "")
 	call, err := s.Store.Load(ctx, principal.OrganizationID, principal.AgentID, decoded.DecisionID)
 	if errors.Is(err, ErrNotFound) {
+		t.fail(StepDecision, "decision_not_found", "no decision with this id for this agent")
 		return ExecuteResult{}, fail(http.StatusNotFound, "not_found", "decision not found")
 	}
 	if err != nil {
 		return ExecuteResult{}, fail(http.StatusInternalServerError, "internal_error", "internal error")
 	}
+	t.execution = call.ExecutionID
+	t.pass(StepDecision, call.Outcome)
 	if call.IdempotencyKey != decoded.IdempotencyKey {
+		t.fail(StepIdempotency, "idempotency_mismatch", "the idempotency key is not the one this decision was made for")
 		return ExecuteResult{}, fail(http.StatusConflict, "conflict", "idempotency key does not match the decision")
 	}
+	t.pass(StepIdempotency, "")
 	switch policy.Outcome(call.Outcome) {
 	case policy.OutcomeDeny:
+		t.fail(StepPolicy, "decision_denied", "the decision for this request is deny")
 		return ExecuteResult{}, fail(http.StatusForbidden, "forbidden", "decision is deny")
 	case policy.OutcomeRequireApproval:
 		if decoded.ApprovalID == "" {
+			t.fail(StepApproval, "approval_missing", "the decision requires a person's approval and none was sent")
 			return ExecuteResult{}, fail(http.StatusConflict, "approval_required", "decision requires approval")
 		}
 		call.ApprovalID = decoded.ApprovalID
 	case policy.OutcomeAllow:
 		if decoded.ApprovalID != "" {
+			t.fail(StepApproval, "approval_not_applicable", "an approval was sent for a decision that does not need one")
 			return ExecuteResult{}, fail(http.StatusConflict, "conflict", "approval does not apply to this decision")
 		}
 	default:
@@ -290,27 +358,45 @@ func (s *Service) execute(ctx context.Context, body []byte, headers Headers, too
 	*toolName = call.ToolName
 	tool, ok := s.registry().Lookup(call.ToolName)
 	if !ok || !tool.Supports(call.Operation) {
+		t.fail(StepAdapter, "no_adapter", "no adapter is registered for "+call.ToolName+" / "+call.Operation)
 		return ExecuteResult{}, fail(http.StatusNotImplemented, "not_implemented", "no adapter is registered for this tool")
 	}
+	t.pass(StepAdapter, tool.Name())
 	invocation := adapter.Call{ToolName: call.ToolName, Operation: call.Operation, Resource: call.Resource}
 	if tool.UsesArguments() {
 		arguments, err := boundArguments(decoded.Arguments, call.ArgumentsHash)
 		if err != nil {
+			t.fail(StepArguments, "arguments_mismatch", "the arguments differ from the ones that were authorized")
 			return ExecuteResult{}, err
 		}
 		invocation.Arguments = arguments
+		t.pass(StepArguments, "same hash as the authorized arguments")
+	} else {
+		t.pass(StepArguments, "this tool does not take arguments")
 	}
 	if err := tool.Validate(invocation); err != nil {
+		t.fail(StepValidation, "invalid_call", err.Error())
 		return ExecuteResult{}, fail(http.StatusBadRequest, "validation_failed", err.Error())
 	}
+	t.pass(StepValidation, "")
 	call.Adapter = tool.Name()
+	call.Checks = t.copyChecks()
 	result, err := s.Store.Finish(ctx, call, func() error {
 		return s.ready(ctx, call)
 	}, func() (Outcome, error) {
+		var checks []Check
+		if call.ApprovalID != "" {
+			checks = append(checks, Check{Step: StepApproval, Status: CheckPassed, Detail: "approved by a person, used once"})
+		}
+		if s.Breaker != nil {
+			checks = append(checks, Check{Step: StepCircuit, Status: CheckPassed, Detail: "closed"})
+		}
+		started := time.Now()
 		payload, err := s.invoke(ctx, tool, call, invocation)
 		if err != nil {
 			return Outcome{}, err
 		}
+		checks = append(checks, Check{Step: StepTool, Status: CheckPassed, Detail: fmt.Sprintf("%s ran in %d ms", tool.Name(), time.Since(started).Milliseconds())})
 		outcome := Outcome{Payload: payload}
 		if s.Analyzer != nil {
 			outcome.Analysis = s.Analyzer.Analyze(ctx, analysis.Collect(invocation.Arguments, payload))
@@ -321,25 +407,36 @@ func (s *Service) execute(ctx context.Context, body []byte, headers Headers, too
 				}
 				s.Observer.Analysis(outcome.Analysis.Status, rules)
 			}
+			if outcome.Analysis != nil {
+				// The scan is advice: a flagged result is reported, not blocked.
+				checks = append(checks, Check{Step: StepContentScan, Status: CheckPassed, Detail: outcome.Analysis.Status})
+			}
 		}
+		outcome.Checks = checks
 		return outcome, nil
 	})
 	if adapter.IsInvalid(err) {
+		t.fail(StepTool, "invalid_call", err.Error())
 		return ExecuteResult{}, fail(http.StatusBadRequest, "validation_failed", err.Error())
 	}
 	if errors.Is(err, ErrApprovalPending) {
+		t.fail(StepApproval, "approval_pending", "no person has approved this request yet")
 		return ExecuteResult{}, fail(http.StatusConflict, "approval_required", "decision requires approval")
 	}
 	if errors.Is(err, ErrApprovalExpired) {
+		t.fail(StepApproval, "approval_expired", "the approval expired before it was used")
 		return ExecuteResult{}, fail(http.StatusConflict, "approval_expired", "approval has expired")
 	}
 	if errors.Is(err, ErrApprovalBinding) {
+		t.fail(StepApproval, "approval_mismatch", "the approval was given for a different request, or was rejected or already used")
 		return ExecuteResult{}, fail(http.StatusConflict, "conflict", "approval does not match this decision")
 	}
 	if errors.Is(err, ErrConflict) {
+		t.fail(StepAtMostOnce, "already_dispatched", "this execution was already started; running it again could repeat a side effect")
 		return ExecuteResult{}, fail(http.StatusConflict, "conflict", "execution cannot be completed")
 	}
 	if errors.Is(err, limits.ErrOpen) {
+		t.fail(StepCircuit, "circuit_open", "the tool failed repeatedly, so calls to it are paused")
 		return ExecuteResult{}, fail(http.StatusServiceUnavailable, "circuit_open", "tool circuit is open")
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -351,7 +448,7 @@ func (s *Service) execute(ctx context.Context, body []byte, headers Headers, too
 	return result, nil
 }
 
-func (s *Service) record(ctx context.Context, principal Principal, request *authorizeRequest, body []byte, decision policy.Decision) (Result, error) {
+func (s *Service) record(ctx context.Context, principal Principal, request *authorizeRequest, body []byte, decision policy.Decision, t *trail) (Result, error) {
 	parsed, err := jsondoc.Parse(request.Arguments)
 	if err != nil {
 		return Result{}, fail(http.StatusBadRequest, "validation_failed", "arguments are invalid")
@@ -389,6 +486,7 @@ func (s *Service) record(ctx context.Context, principal Principal, request *auth
 		Decision:          decision,
 		RawBodyHash:       hex.EncodeToString(bodySum[:]),
 		Risk:              risk(decision.Outcome),
+		Checks:            t.copyChecks(),
 	})
 	if errors.Is(err, ErrConflict) {
 		return Result{}, fail(http.StatusConflict, "conflict", "idempotency key does not match this request")
@@ -396,6 +494,7 @@ func (s *Service) record(ctx context.Context, principal Principal, request *auth
 	if err != nil {
 		return Result{}, fail(http.StatusInternalServerError, "internal_error", "internal error")
 	}
+	t.decisionID = saved.DecisionID
 	if s.Observer != nil {
 		s.Observer.Decision(saved.Outcome)
 	}
@@ -412,43 +511,84 @@ func (s *Service) record(ctx context.Context, principal Principal, request *auth
 	return result, nil
 }
 
-func (s *Service) open(ctx context.Context, body []byte, headers Headers) (Principal, error) {
+// open authenticates the request. Every refusal returns the same generic
+// message to the caller; the trail keeps the specific reason for operators.
+// Once the agent id resolves, the trail knows the agent even when a later
+// check fails, so the refusal can be filed under its organization.
+func (s *Service) open(ctx context.Context, body []byte, headers Headers, t *trail) (Principal, error) {
 	if headers.Authorization != "" {
+		t.fail(StepHeaders, "human_session", "a human session token was sent to the agent gateway")
 		return Principal{}, fail(http.StatusUnauthorized, "unauthenticated", "human sessions are not accepted by the gateway")
 	}
 	if len(body) == 0 {
+		t.fail(StepFormat, "empty_body", "the request body is empty")
 		return Principal{}, fail(http.StatusBadRequest, "validation_failed", "request body is required")
 	}
 	if _, err := jsondoc.Parse(body); err != nil {
+		t.fail(StepFormat, "invalid_body", "the request body is not valid JSON")
 		return Principal{}, fail(http.StatusBadRequest, "validation_failed", "request body is invalid")
 	}
 	if headers.AgentID == "" || headers.Timestamp == "" || headers.Nonce == "" || headers.Signature == "" {
+		t.fail(StepHeaders, "missing_headers", "one or more signature headers are missing")
 		return Principal{}, fail(http.StatusUnauthorized, "unauthenticated", "agent signature headers are required")
 	}
 	if !uuidPattern.MatchString(headers.AgentID) {
+		t.fail(StepHeaders, "malformed_agent_id", "the agent id header is not a UUID")
 		return Principal{}, fail(http.StatusUnauthorized, "unauthenticated", "authentication failed")
 	}
 	timestamp, err := strconv.ParseInt(headers.Timestamp, 10, 64)
 	if err != nil {
+		t.fail(StepHeaders, "malformed_timestamp", "the timestamp header is not a number")
 		return Principal{}, fail(http.StatusUnauthorized, "unauthenticated", "authentication failed")
 	}
+	t.pass(StepHeaders, "")
 	principal, err := s.Directory.Lookup(ctx, headers.AgentID)
 	if errors.Is(err, ErrNotFound) {
+		t.fail(StepAgent, "unknown_agent", "no agent is registered with this id")
 		return Principal{}, fail(http.StatusUnauthorized, "unauthenticated", "authentication failed")
 	}
 	if err != nil {
 		return Principal{}, fail(http.StatusInternalServerError, "internal_error", "internal error")
 	}
+	t.principal = principal
+	t.pass(StepAgent, "")
 	if err := identity.Verify(principal.PublicKey, timestamp, headers.Nonce, body, headers.Signature, s.now()); err != nil {
+		switch {
+		case errors.Is(err, identity.ErrClockSkew):
+			t.fail(StepFreshness, "expired", fmt.Sprintf("signed at %s, outside the %s window", time.Unix(timestamp, 0).UTC().Format(time.RFC3339), identity.MaxClockSkew))
+		case errors.Is(err, identity.ErrBadNonce):
+			t.fail(StepSignature, "malformed_nonce", "the nonce is not in the expected format")
+		default:
+			t.pass(StepFreshness, "")
+			t.fail(StepSignature, "bad_signature", "the signature does not match this agent's registered key and this exact body")
+		}
 		return Principal{}, fail(http.StatusUnauthorized, "unauthenticated", "authentication failed")
 	}
+	t.pass(StepFreshness, "")
+	t.pass(StepSignature, "")
 	if err := s.Nonces.Reserve(ctx, principal.AgentID, headers.Nonce); err != nil {
 		if errors.Is(err, nonce.ErrReplay) {
+			t.fail(StepReplay, "replay", "this exact signed request was already used once")
 			return Principal{}, fail(http.StatusUnauthorized, "unauthenticated", "nonce already used")
 		}
 		return Principal{}, fail(http.StatusInternalServerError, "internal_error", "internal error")
 	}
+	t.pass(StepReplay, "")
 	return principal, nil
+}
+
+func hasFailed(checks []Check, steps ...string) bool {
+	for _, check := range checks {
+		if check.Status != CheckFailed {
+			continue
+		}
+		for _, step := range steps {
+			if check.Step == step {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (s *Service) takeLimit(ctx context.Context, agentID string, tool string, bodyLength int) error {

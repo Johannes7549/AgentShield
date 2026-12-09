@@ -847,12 +847,21 @@ paths:
       tags: [Audit]
       operationId: listEvents
       summary: List redacted security events
-      description: Implemented. Owner, admin, auditor, and operator can list redacted events for their organization.
+      description: >-
+        Implemented. Owner, admin, auditor, and operator can list redacted events for their organization.
+        Pass type=request.rejected,execute.refused to list only requests the gateway refused.
       security:
         - humanSession: []
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
+        - name: type
+          in: query
+          required: false
+          description: Comma-separated event types, at most 10.
+          schema:
+            type: string
+            example: request.rejected,execute.refused
       responses:
         "200":
           description: Event page
@@ -860,6 +869,118 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/EventPage"
+        "400":
+          description: limit, cursor, or type is invalid
+  /api/v1/events/{eventId}:
+    get:
+      tags: [Audit]
+      operationId: getEvent
+      summary: Read one security event with its audit chain link
+      description: Implemented. Owner, admin, auditor, and operator.
+      security:
+        - humanSession: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Event and its audit link
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityEventDetail"
+        "404":
+          description: Not found in the caller's organization
+  /api/v1/journeys/{executionId}:
+    get:
+      tags: [Audit]
+      operationId: getJourney
+      summary: Everything recorded about one execution, in order
+      description: >-
+        Implemented. Owner, admin, auditor, and operator. Returns the execution, each tool call as stored
+        (arguments redacted at write time plus the hash of the original arguments), its decision and approval,
+        and every security event with its checkpoints and audit chain link.
+      security:
+        - humanSession: []
+      parameters:
+        - name: executionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Journey
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Journey"
+        "404":
+          description: Not found in the caller's organization
+  /api/v1/lab:
+    get:
+      tags: [Audit]
+      operationId: listLabScenarios
+      summary: List test lab scenarios
+      description: >-
+        Development only. Owner and admin. Answers 404 when AGENTSHIELD_ENV is production or GATEWAY_URL is unset.
+      security:
+        - humanSession: []
+      responses:
+        "200":
+          description: Scenarios
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, scenarios]
+                properties:
+                  enabled:
+                    type: boolean
+                  scenarios:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/LabScenario"
+        "404":
+          description: The lab is off
+  /api/v1/lab/runs:
+    post:
+      tags: [Audit]
+      operationId: runLabScenario
+      summary: Send one scenario's signed requests to the gateway as the lab agent
+      description: >-
+        Development only. Owner and admin. The control plane registers test-lab-agent on first use and keeps its
+        private key in memory; a restart rotates the key.
+      security:
+        - humanSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [scenario]
+              properties:
+                scenario:
+                  type: string
+                  example: replay
+      responses:
+        "200":
+          description: What the caller saw and what was recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LabRun"
+        "404":
+          description: The lab is off
+        "502":
+          description: The gateway did not answer
   /api/v1/incidents:
     get:
       tags: [Audit]
@@ -1538,6 +1659,99 @@ components:
         payload_redacted:
           type: object
           additionalProperties: true
+    AuditChainLink:
+      type: object
+      required: [sequence, prev_hash, event_hash]
+      properties:
+        sequence:
+          type: integer
+        prev_hash:
+          type: string
+        event_hash:
+          type: string
+    SecurityEventDetail:
+      allOf:
+        - $ref: "#/components/schemas/SecurityEvent"
+        - type: object
+          required: [audit]
+          properties:
+            audit:
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/AuditChainLink"
+    Journey:
+      type: object
+      required: [execution, invocations, events]
+      properties:
+        execution:
+          type: object
+          additionalProperties: true
+        invocations:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+            properties:
+              tool_name:
+                type: string
+              arguments_redacted:
+                type: object
+                additionalProperties: true
+              arguments_hash:
+                type: string
+              decision:
+                type: object
+                nullable: true
+                additionalProperties: true
+              approval:
+                type: object
+                nullable: true
+                additionalProperties: true
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/SecurityEventDetail"
+    LabScenario:
+      type: object
+      required: [id, title, sends, expect]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        sends:
+          type: string
+        expect:
+          type: string
+    LabRun:
+      type: object
+      required: [scenario, agent_id, steps, execution_id, events]
+      properties:
+        scenario:
+          $ref: "#/components/schemas/LabScenario"
+        agent_id:
+          type: string
+          format: uuid
+        steps:
+          type: array
+          items:
+            type: object
+            properties:
+              label:
+                type: string
+              http_status:
+                type: integer
+              outcome:
+                type: string
+        execution_id:
+          type: string
+          format: uuid
+          nullable: true
+        events:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
     EventPage:
       type: object
       required: [items]

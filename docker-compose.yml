@@ -183,6 +183,8 @@ services:
       MINIO_ENDPOINT: minio:9000
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-agentshield}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-agentshield-dev-only}
+      # The console test lab sends signed calls here. It is off when AGENTSHIELD_ENV is production.
+      GATEWAY_URL: http://gateway:8081
       # Used only by: docker compose run --rm control-plane node apps/control-plane/dist/bootstrap.js
       AGENTSHIELD_BOOTSTRAP_EMAIL: ${AGENTSHIELD_BOOTSTRAP_EMAIL:-owner@example.com}
       AGENTSHIELD_BOOTSTRAP_PASSWORD: ${AGENTSHIELD_BOOTSTRAP_PASSWORD:-change-me-local-only}

@@ -300,9 +300,11 @@ func signedHeaders(t *testing.T, private ed25519.PrivateKey, now time.Time, nonc
 }
 
 type executeStore struct {
-	call       Executable
-	finished   int
-	approvalID string
+	call          Executable
+	finished      int
+	approvalID    string
+	checks        []Check
+	outcomeChecks []Check
 }
 
 func (s *executeStore) Record(context.Context, Record) (Saved, error) {
@@ -377,6 +379,7 @@ func (openCircuit) Success(context.Context, string, string) error { return nil }
 func (s *executeStore) Finish(_ context.Context, call Executable, ready func() error, run func() (Outcome, error)) (ExecuteResult, error) {
 	s.finished++
 	s.approvalID = call.ApprovalID
+	s.checks = call.Checks
 	if err := ready(); err != nil {
 		return ExecuteResult{}, err
 	}
@@ -384,5 +387,6 @@ func (s *executeStore) Finish(_ context.Context, call Executable, ready func() e
 	if err != nil {
 		return ExecuteResult{}, err
 	}
+	s.outcomeChecks = outcome.Checks
 	return ExecuteResult{DecisionID: call.DecisionID, Outcome: "allow", Adapter: call.Adapter, Result: outcome.Payload, Analysis: outcome.Analysis}, nil
 }

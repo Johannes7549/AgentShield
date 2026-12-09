@@ -13,6 +13,10 @@ import { IncidentsController } from "./incidents/incidents.controller";
 import { IncidentsService } from "./incidents/incidents.service";
 import { EventsController } from "./events/events.controller";
 import { EventsService } from "./events/events.service";
+import { JourneysController } from "./journeys/journeys.controller";
+import { JourneysService } from "./journeys/journeys.service";
+import { LabController } from "./lab/lab.controller";
+import { LabService } from "./lab/lab.service";
 import { ChaosController } from "./chaos/chaos.controller";
 import { ChaosService } from "./chaos/chaos.service";
 import { CHAOS_RUNNER, GoChaosRunner } from "./chaos/runner";
@@ -44,6 +48,8 @@ import { TracingInterceptor } from "./telemetry/tracing.interceptor";
     ApprovalsController,
     IncidentsController,
     EventsController,
+    JourneysController,
+    LabController,
     AuditController,
     ChaosController,
     MembersController,
@@ -81,6 +87,8 @@ import { TracingInterceptor } from "./telemetry/tracing.interceptor";
     ApprovalsService,
     IncidentsService,
     EventsService,
+    JourneysService,
+    LabService,
     AuditService,
     ChaosService,
     MembersService,
