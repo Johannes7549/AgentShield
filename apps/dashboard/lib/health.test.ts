@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { liveHealth } from "./health";
-import { sections, services } from "./inventory";
+import { groups, sections, services } from "./inventory";
 
 describe("dashboard", () => {
   it("describes the operations console", () => {
@@ -23,8 +23,14 @@ describe("dashboard", () => {
   it("lists the console sections with unique ids", () => {
     assert.deepEqual(
       sections.map((section) => section.name),
-      ["Overview", "Requests", "Rejected", "Approvals", "Alerts", "Agents", "Policies", "Chaos", "Test lab", "Audit", "Members", "Account"],
+      ["Overview", "Requests", "Rejected", "Alerts", "Approvals", "Agents", "Policies", "Audit", "Chaos", "Test lab", "Members", "Account"],
     );
     assert.equal(new Set(sections.map((section) => section.id)).size, sections.length);
+  });
+
+  it("keeps each sidebar group together, in the declared order", () => {
+    const order = sections.map((section) => groups.indexOf(section.group));
+    assert.ok(order.every((value) => value >= 0));
+    assert.deepEqual(order, [...order].sort((a, b) => a - b));
   });
 });

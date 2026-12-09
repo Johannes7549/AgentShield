@@ -13,20 +13,24 @@ In Compose and Kubernetes it runs as the `dashboard` service on port 3000.
 
 ## Sections
 
+The sidebar groups the sections under **Monitor**, **Control**, **Prove**, **Test**, and **Admin**. Colours mean the same thing on every page: green allowed, red refused, amber waiting for a person, blue informational.
+
 | Section | What you can do | Roles |
 | --- | --- | --- |
-| **Overview** | Active agents, waiting approvals, open incidents, tool reliability for the last hour, event mix. Events stream live and fall back to polling every five seconds | All |
-| **Requests** | Every agent request with its checkpoints (passed, failed, held, not reached), the call as stored, its arguments hash, the decision and rule, the approval, the result and content scan, and each event's audit link | owner, admin, auditor, operator |
-| **Rejected** | Requests the gateway refused, with the exact reason, the step that failed, the sender's address, and the body's SHA-256. The caller only saw a generic error | owner, admin, auditor, operator |
+| **Overview** | Requests blocked and allowed in the last 24 hours with trend lines, waiting approvals, open incidents by severity, a live activity feed, the most common reasons requests were blocked, and tool reliability for the last hour. Events stream live and fall back to polling every five seconds | All |
+| **Requests** | Every agent request, filterable by allowed, refused, or waiting. Opening one draws its journey: each checkpoint as a step, green passed, red the step that stopped it with the reason, faded the steps it never reached. Below that, the call as stored, its arguments hash, the decision and rule, the approval, a timeline of events with their audit links, and the result and content scan | owner, admin, auditor, operator |
+| **Rejected** | Requests the gateway refused, counted and filterable by reason, with the step that stopped each one, the sender's address, and the body's SHA-256. The caller only saw a generic error | owner, admin, auditor, operator |
+| **Alerts** | Flagged content with rule, agent, call, JSON path, and excerpt. Acknowledge or resolve. Open the evidence bundle after its hash is checked | Read: owner, admin, auditor. Change: owner, admin |
 | **Approvals** | Review pending requests with tool, operation, resource, redacted arguments, policy reason, and expiry. Approve (with confirmation) or reject. Recent decisions below | owner, admin, approver |
 | **Agents** | Register a public key, rotate it, suspend, resume, revoke (with confirmation) | List: all. Register: owner, admin, operator. Lifecycle: owner, admin |
 | **Policies** | Read the current document, edit as JSON, save a new version, or create an organization or agent policy. Lists are checked before sending; the control plane checks again | Read: all. Edit: owner, admin |
+| **Audit** | The newest audit links drawn as a chain, each with its hash and the previous hash it names. **Check the links** confirms each listed link names the hash of the one before it. Head export | owner, admin, auditor |
 | **Chaos** | Run a catalog scenario against the gateway and read recent results | owner, admin |
-| **Test lab** | Development only. Send replay, tampering, stale, forged, denied-tool, unknown-decision, and burst attacks as a throwaway `test-lab-agent`, then open the record each one left. Hidden when `AGENTSHIELD_ENV=production` or `GATEWAY_URL` is unset | owner, admin |
-| **Audit** | Latest audit links and head export | owner, admin, auditor |
-| **Alerts** | Flagged content with rule, agent, call, JSON path, and excerpt. Acknowledge or resolve. Open the evidence bundle after its hash is checked | Read: owner, admin, auditor. Change: owner, admin |
+| **Test lab** | Development only. Launch replay, tampering, stale, forged, denied-tool, unknown-decision, and burst attacks as a throwaway `test-lab-agent`, one at a time or all at once. Each result shows what the caller saw and where the gateway stopped it. Hidden when `AGENTSHIELD_ENV=production` or `GATEWAY_URL` is unset | owner, admin |
 | **Members** | Add people, change roles, disable or enable. With mail, invitations show as pending with a resend button; without mail, the temporary password is shown once | owner, admin |
 | **Account** | Name, role, session expiry; change password (signs out other sessions) | All |
+
+The link check in **Audit** compares the hashes the console already has. It does not recompute each hash from its record.
 
 The console reads the caller's role from `GET /api/v1/sessions/current` and shows only what that role may use. `lib/permissions.ts` mirrors the control plane's role decorators and is tested for every role. The control plane still enforces every rule; hiding is a usability feature, not the control.
 
